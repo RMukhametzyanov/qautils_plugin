@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QA Utils - HTTP Request Logger</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <h1>HTTP Request Logger</h1>
+      <div class="header-actions">
+        <button id="clearBtn" class="btn btn-secondary">Очистить</button>
+        <button id="refreshBtn" class="btn btn-secondary">Обновить</button>
+      </div>
+    </header>
+
+    <div class="requests-container" id="requestsContainer">
+      <div class="empty-state">
+        <p>Запросы будут отображаться здесь</p>
+        <p class="hint">Начните навигацию по сайту, чтобы видеть HTTP запросы</p>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <button id="generateBtn" class="btn btn-primary" disabled>Generate</button>
+    </footer>
+
+    <!-- Модальное окно для отображения Python кода -->
+    <div id="codeModal" class="modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2>Сгенерированный Python код</h2>
+          <button class="close-btn" id="closeModal">&times;</button>
+        </div>
+        <div class="modal-body">
+          <pre id="generatedCode"><code></code></pre>
+        </div>
+        <div class="modal-footer">
+          <button id="copyBtn" class="btn btn-primary">Копировать</button>
+          <button id="closeModalBtn" class="btn btn-secondary">Закрыть</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
+
