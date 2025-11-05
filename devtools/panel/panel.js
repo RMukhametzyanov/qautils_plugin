@@ -1,111 +1,9 @@
-// Основной контроллер для DevTools панели (Single Responsibility Principle)
-// Встраиваем классы напрямую для совместимости с DevTools
-
-// Класс для хранения запросов
-class RequestStorage {
-  constructor() {
-    this.storageKey = 'http_requests';
-  }
-
-  async saveRequest(request) {
-    const requests = await this.getAllRequests();
-    requests.push(request);
-    await chrome.storage.local.set({ [this.storageKey]: requests });
-  }
-
-  async getAllRequests() {
-    const result = await chrome.storage.local.get([this.storageKey]);
-    return result[this.storageKey] || [];
-  }
-
-  async deleteRequest(id) {
-    const requests = await this.getAllRequests();
-    const filtered = requests.filter(r => r.id !== id);
-    await chrome.storage.local.set({ [this.storageKey]: filtered });
-  }
-
-  async clearAll() {
-    await chrome.storage.local.set({ [this.storageKey]: [] });
-  }
-
-  async updateRequest(id, updates) {
-    const requests = await this.getAllRequests();
-    const index = requests.findIndex(r => r.id === id);
-    if (index !== -1) {
-      requests[index] = { ...requests[index], ...updates };
-      await chrome.storage.local.set({ [this.storageKey]: requests });
-    }
-  }
-}
-
-// Модель запроса
-class RequestModel {
-  constructor(data) {
-    this.id = data.id;
-    this.method = data.method;
-    this.url = data.url;
-    this.timestamp = data.timestamp;
-    this.requestBody = data.requestBody;
-    this.responseBody = data.responseBody;
-    this.statusCode = data.statusCode;
-    this.responseHeaders = data.responseHeaders;
-    this.selected = data.selected || false;
-  }
-
-  getMethod() {
-    return this.method.toUpperCase();
-  }
-
-  getPath() {
-    try {
-      const url = new URL(this.url);
-      return url.pathname;
-    } catch (e) {
-      return this.url;
-    }
-  }
-
-  getDomain() {
-    try {
-      const url = new URL(this.url);
-      return url.origin;
-    } catch (e) {
-      return this.url;
-    }
-  }
-
-  toggleSelection() {
-    this.selected = !this.selected;
-  }
-
-  toJSON() {
-    return {
-      id: this.id,
-      method: this.method,
-      url: this.url,
-      timestamp: this.timestamp,
-      requestBody: this.requestBody,
-      responseBody: this.responseBody,
-      statusCode: this.statusCode,
-      responseHeaders: this.responseHeaders,
-      selected: this.selected
-    };
-  }
-}
+// Панель QA Utils для отображения Network запросов
 
 // Генератор Python кода
 class PythonCodeGenerator {
   constructor() {
     this.indent = '    ';
-  }
-
-  generate(requests) {
-    if (!requests || requests.length === 0) {
-      return '# Нет выбранных запросов';
-    }
-
-    const functions = requests.map(req => this.generateFunction(req));
-    return functions.join('\n\n');
   }
 
   generateFunction(request) {
@@ -119,7 +17,6 @@ class PythonCodeGenerator {
     const returnType = this.inferReturnType(request);
     
     const hasBodyParams = bodyParams && Object.keys(bodyParams).length > 0;
-    const hasQueryParams = queryParams && Object.keys(queryParams).length > 0;
     
     let functionParams = 'client: Client';
     if (hasBodyParams && method !== 'get') {
@@ -301,233 +198,355 @@ ${body}`;
   }
 }
 
-// Основной контроллер панели
+// Контроллер панели
 class PanelController {
   constructor() {
-    this.storage = new RequestStorage();
-    this.codeGenerator = new PythonCodeGenerator();
     this.requests = [];
+    this.generator = new PythonCodeGenerator();
+    this.selectedRequest = null;
     this.initializeElements();
     this.attachEventListeners();
-    this.loadRequests();
-    
-    // Автообновление каждые 2 секунды
-    this.autoRefreshInterval = setInterval(() => this.loadRequests(), 2000);
+    this.setupNetworkListener();
   }
 
   initializeElements() {
-    this.requestsContainer = document.getElementById('requestsContainer');
-    this.clearBtn = document.getElementById('clearBtn');
-    this.refreshBtn = document.getElementById('refreshBtn');
-    this.generateBtn = document.getElementById('generateBtn');
-    this.codeModal = document.getElementById('codeModal');
-    this.generatedCode = document.getElementById('generatedCode');
-    this.copyBtn = document.getElementById('copyBtn');
-    this.closeModal = document.getElementById('closeModal');
-    this.closeModalBtn = document.getElementById('closeModalBtn');
+    this.tableBody = document.getElementById('requestsTableBody');
+    this.contextMenu = document.getElementById('contextMenu');
+    this.generateDefItem = document.getElementById('generateDefItem');
   }
 
   attachEventListeners() {
-    this.clearBtn.addEventListener('click', () => this.clearRequests());
-    this.refreshBtn.addEventListener('click', () => this.loadRequests());
-    this.generateBtn.addEventListener('click', () => this.generateCode());
-    this.copyBtn.addEventListener('click', () => this.copyCode());
-    this.codeModal.addEventListener('click', (e) => {
-      if (e.target === this.codeModal) this.hideModal();
+    // Обработчик клика на пункт меню "generate def"
+    this.generateDefItem.addEventListener('click', () => {
+      if (this.selectedRequest) {
+        this.generateCode(this.selectedRequest);
+      }
+      this.hideContextMenu();
     });
-    this.closeModalBtn.addEventListener('click', () => this.hideModal());
-    this.closeModal.addEventListener('click', () => this.hideModal());
+
+    // Закрываем меню при клике вне его
+    document.addEventListener('click', (e) => {
+      if (!this.contextMenu.contains(e.target)) {
+        this.hideContextMenu();
+      }
+    });
+
+    // Предотвращаем закрытие меню при клике на него
+    this.contextMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
   }
 
-  async loadRequests() {
-    try {
-      chrome.runtime.sendMessage({ action: 'getRequests' }, (response) => {
-        if (chrome.runtime.lastError) {
-          console.error('Error loading requests:', chrome.runtime.lastError);
-          return;
+  setupNetworkListener() {
+    // Слушаем завершенные запросы из Network панели
+    chrome.devtools.network.onRequestFinished.addListener((request) => {
+      this.addRequest(request);
+    });
+  }
+
+  addRequest(request) {
+    // Сначала проверяем тип запроса через HAR - фильтруем только Fetch/XHR
+    chrome.devtools.network.getHAR((harLog) => {
+      const entry = harLog.entries.find(e => 
+        e.request.url === request.request.url && 
+        e.request.method === request.request.method
+      );
+      
+      // Проверяем тип ресурса - только xhr и fetch
+      // Chrome DevTools использует _resourceType для определения типа запроса
+      // xhr = XMLHttpRequest, fetch = Fetch API
+      const resourceType = entry?._resourceType;
+      
+      // Проверяем, является ли запрос Fetch/XHR
+      const isFetchOrXHR = resourceType === 'xhr' || resourceType === 'fetch';
+      
+      // Если это не Fetch/XHR запрос, пропускаем
+      if (!isFetchOrXHR) {
+        return;
+      }
+      
+      const requestData = {
+        id: request.requestId || `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        method: request.request.method,
+        url: request.request.url,
+        status: request.response ? request.response.status : null,
+        type: request.response ? request.response.headers?.find(h => h.name.toLowerCase() === 'content-type')?.value : null,
+        time: null,
+        requestBody: null,
+        responseBody: null,
+        timestamp: Date.now()
+      };
+
+      // Получаем body запроса
+      if (request.request.postData) {
+        try {
+          requestData.requestBody = JSON.parse(request.request.postData);
+        } catch (e) {
+          requestData.requestBody = request.request.postData;
         }
-        
-        this.requests = (response.requests || []).map(r => new RequestModel(r));
-        this.renderRequests();
-        this.updateGenerateButton();
+      }
+      
+      // Получаем body ответа асинхронно
+      request.getContent((content, encoding) => {
+        try {
+          requestData.responseBody = JSON.parse(content);
+        } catch (e) {
+          requestData.responseBody = content;
+        }
+        this.updateRequest(requestData);
       });
-    } catch (error) {
-      console.error('Error loading requests:', error);
+      
+      // Обновляем время выполнения из HAR
+      if (entry) {
+        requestData.time = entry.time || 0;
+        // Обновляем тип из HAR если не получили из headers
+        if (!requestData.type && entry.response.content?.mimeType) {
+          requestData.type = entry.response.content.mimeType;
+        }
+        this.updateRequest(requestData);
+      }
+      
+      this.requests.push(requestData);
+      this.renderRequests();
+    });
+  }
+
+  updateRequest(requestData) {
+    const index = this.requests.findIndex(r => r.id === requestData.id);
+    if (index !== -1) {
+      this.requests[index] = requestData;
+      this.renderRequests();
     }
   }
 
   renderRequests() {
     if (this.requests.length === 0) {
-      this.requestsContainer.innerHTML = `
-        <div class="empty-state">
-          <p>Запросы будут отображаться здесь</p>
-          <p class="hint">Начните навигацию по сайту, чтобы видеть HTTP запросы</p>
-        </div>
+      this.tableBody.innerHTML = `
+        <tr>
+          <td colspan="5" class="empty-message">Запросы будут отображаться здесь</td>
+        </tr>
       `;
       return;
     }
 
+    // Сортируем по времени (новые сверху)
     const sortedRequests = [...this.requests].sort((a, b) => b.timestamp - a.timestamp);
 
-    this.requestsContainer.innerHTML = sortedRequests.map(req => this.renderRequest(req)).join('');
-    
+    this.tableBody.innerHTML = sortedRequests.map(req => this.renderRequest(req)).join('');
+
+    // Добавляем обработчики событий
     sortedRequests.forEach(req => {
-      const checkbox = document.querySelector(`[data-request-id="${req.id}"] .request-checkbox`);
-      const toggleBtn = document.querySelector(`[data-request-id="${req.id}"] .details-toggle`);
-      
-      if (checkbox) {
-        checkbox.addEventListener('change', () => this.toggleRequestSelection(req.id));
-      }
-      
-      if (toggleBtn) {
-        toggleBtn.addEventListener('click', () => this.toggleRequestDetails(req.id));
+      const row = document.querySelector(`[data-request-id="${req.id}"]`);
+      if (row) {
+        row.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          this.showContextMenu(e, req);
+        });
       }
     });
   }
 
   renderRequest(request) {
-    const statusClass = this.getStatusClass(request.statusCode);
     const methodClass = `method-${request.method.toLowerCase()}`;
-    const selectedClass = request.selected ? 'selected' : '';
-    
+    const statusClass = this.getStatusClass(request.status);
+    const statusText = request.status || '-';
+    const typeText = request.type ? this.getTypeDisplay(request.type) : '-';
+    const timeText = request.time ? `${request.time.toFixed(0)}ms` : '-';
+
     return `
-      <div class="request-item ${selectedClass}" data-request-id="${request.id}">
-        <div class="request-header">
-          <input type="checkbox" class="request-checkbox" ${request.selected ? 'checked' : ''}>
-          <span class="request-method ${methodClass}">${request.method}</span>
-          <span class="request-url">${this.truncateUrl(request.url)}</span>
-          ${request.statusCode ? `<span class="request-status ${statusClass}">${request.statusCode}</span>` : ''}
-        </div>
-        <div class="request-details">
-          <button class="details-toggle">Показать детали</button>
-          <div class="details-content">
-            <div class="details-section">
-              <h4>URL</h4>
-              <pre>${request.url}</pre>
-            </div>
-            ${request.requestBody ? `
-              <div class="details-section">
-                <h4>Request Body</h4>
-                <pre>${this.formatJSON(request.requestBody)}</pre>
-              </div>
-            ` : ''}
-            ${request.responseBody ? `
-              <div class="details-section">
-                <h4>Response Body</h4>
-                <pre>${this.formatJSON(request.responseBody)}</pre>
-              </div>
-            ` : ''}
-          </div>
-        </div>
-      </div>
+      <tr data-request-id="${request.id}">
+        <td><span class="method-badge ${methodClass}">${request.method}</span></td>
+        <td class="url-cell" title="${request.url}">${this.truncateUrl(request.url)}</td>
+        <td><span class="status-badge ${statusClass}">${statusText}</span></td>
+        <td class="type-cell">${typeText}</td>
+        <td class="time-cell">${timeText}</td>
+      </tr>
     `;
   }
 
-  async toggleRequestSelection(id) {
-    const request = this.requests.find(r => r.id === id);
-    if (request) {
-      request.toggleSelection();
-      await this.storage.updateRequest(id, { selected: request.selected });
-      this.updateGenerateButton();
-      this.renderRequests();
-    }
+  getStatusClass(status) {
+    if (!status) return 'status-other';
+    if (status >= 200 && status < 300) return 'status-2xx';
+    if (status >= 300 && status < 400) return 'status-3xx';
+    if (status >= 400 && status < 500) return 'status-4xx';
+    if (status >= 500) return 'status-5xx';
+    return 'status-other';
   }
 
-  toggleRequestDetails(id) {
-    const detailsContent = document.querySelector(`[data-request-id="${id}"] .details-content`);
-    const toggleBtn = document.querySelector(`[data-request-id="${id}"] .details-toggle`);
-    
-    if (detailsContent && toggleBtn) {
-      const isExpanded = detailsContent.classList.contains('expanded');
-      detailsContent.classList.toggle('expanded');
-      toggleBtn.textContent = isExpanded ? 'Показать детали' : 'Скрыть детали';
-    }
-  }
-
-  updateGenerateButton() {
-    const hasSelected = this.requests.some(r => r.selected);
-    this.generateBtn.disabled = !hasSelected;
-  }
-
-  async clearRequests() {
-    if (confirm('Вы уверены, что хотите очистить все запросы?')) {
-      try {
-        chrome.runtime.sendMessage({ action: 'clearRequests' }, () => {
-          this.requests = [];
-          this.renderRequests();
-          this.updateGenerateButton();
-        });
-      } catch (error) {
-        console.error('Error clearing requests:', error);
-      }
-    }
-  }
-
-  async generateCode() {
-    const selectedRequests = this.requests.filter(r => r.selected);
-    if (selectedRequests.length === 0) {
-      alert('Выберите хотя бы один запрос');
-      return;
-    }
-
-    const code = this.codeGenerator.generate(selectedRequests.map(r => r.toJSON()));
-    this.generatedCode.textContent = code;
-    this.showModal();
-  }
-
-  async copyCode() {
-    const code = this.generatedCode.textContent;
-    try {
-      await navigator.clipboard.writeText(code);
-      this.copyBtn.textContent = 'Скопировано!';
-      setTimeout(() => {
-        this.copyBtn.textContent = 'Копировать';
-      }, 2000);
-    } catch (error) {
-      console.error('Error copying code:', error);
-      alert('Не удалось скопировать код');
-    }
-  }
-
-  showModal() {
-    this.codeModal.classList.add('active');
-  }
-
-  hideModal() {
-    this.codeModal.classList.remove('active');
+  getTypeDisplay(type) {
+    if (!type) return '-';
+    // Извлекаем основной тип из MIME типа (например, "application/json" -> "json")
+    const match = type.match(/\/([^;]+)/);
+    return match ? match[1] : type;
   }
 
   truncateUrl(url) {
-    if (url.length > 80) {
-      return url.substring(0, 77) + '...';
+    try {
+      const urlObj = new URL(url);
+      // Получаем путь
+      const pathname = urlObj.pathname;
+      // Извлекаем последнюю часть пути (после последнего /)
+      const lastPart = pathname.split('/').filter(part => part).pop() || pathname;
+      // Добавляем query параметры если есть
+      const query = urlObj.search;
+      return lastPart + query;
+    } catch (e) {
+      // Если не удалось распарсить URL, используем старую логику
+      // Пытаемся извлечь последнюю часть вручную
+      const parts = url.split('?');
+      const pathPart = parts[0];
+      const queryPart = parts[1] ? '?' + parts[1] : '';
+      
+      // Извлекаем последнюю часть пути
+      const pathSegments = pathPart.split('/').filter(part => part);
+      const lastSegment = pathSegments[pathSegments.length - 1] || pathPart;
+      
+      return lastSegment + queryPart;
     }
-    return url;
   }
 
-  formatJSON(obj) {
-    if (typeof obj === 'string') {
+  showContextMenu(event, request) {
+    this.selectedRequest = request;
+    this.contextMenu.style.left = `${event.pageX}px`;
+    this.contextMenu.style.top = `${event.pageY}px`;
+    this.contextMenu.classList.add('show');
+  }
+
+  hideContextMenu() {
+    this.contextMenu.classList.remove('show');
+    this.selectedRequest = null;
+  }
+
+  async generateCode(request) {
+    const code = this.generator.generateFunction(request);
+    
+    // Пытаемся скопировать в буфер обмена
+    let copied = false;
+    
+    // Метод 1: Используем navigator.clipboard (если доступен)
+    if (navigator.clipboard && navigator.clipboard.writeText) {
       try {
-        obj = JSON.parse(obj);
-      } catch (e) {
-        return obj;
+        await navigator.clipboard.writeText(code);
+        copied = true;
+      } catch (error) {
+        console.log('navigator.clipboard failed, trying fallback:', error);
       }
     }
-    return JSON.stringify(obj, null, 2);
-  }
-
-  getStatusClass(statusCode) {
-    if (!statusCode) return '';
-    if (statusCode >= 200 && statusCode < 300) return 'status-2xx';
-    if (statusCode >= 300 && statusCode < 400) return 'status-3xx';
-    if (statusCode >= 400 && statusCode < 500) return 'status-4xx';
-    if (statusCode >= 500) return 'status-5xx';
-    return '';
-  }
-
-  destroy() {
-    if (this.autoRefreshInterval) {
-      clearInterval(this.autoRefreshInterval);
+    
+    // Метод 2: Fallback через execCommand
+    if (!copied) {
+      try {
+        const textArea = document.createElement('textarea');
+        textArea.value = code;
+        textArea.style.position = 'fixed';
+        textArea.style.left = '-999999px';
+        textArea.style.top = '-999999px';
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        
+        const successful = document.execCommand('copy');
+        document.body.removeChild(textArea);
+        
+        if (successful) {
+          copied = true;
+        } else {
+          throw new Error('execCommand failed');
+        }
+      } catch (error) {
+        console.log('execCommand failed, trying background script:', error);
+      }
     }
+    
+    // Метод 3: Через inspected window (копируем в контексте inspected page)
+    if (!copied) {
+      try {
+        // Используем inspectedWindow.eval для копирования в контексте страницы
+        const copyScript = `
+          (function() {
+            const text = ${JSON.stringify(code)};
+            try {
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(() => {
+                  console.log('✓ Code copied via clipboard API');
+                }).catch(() => {
+                  // Fallback
+                  const textArea = document.createElement('textarea');
+                  textArea.value = text;
+                  textArea.style.position = 'fixed';
+                  textArea.style.left = '-999999px';
+                  document.body.appendChild(textArea);
+                  textArea.select();
+                  document.execCommand('copy');
+                  document.body.removeChild(textArea);
+                  console.log('✓ Code copied via execCommand');
+                });
+              } else {
+                const textArea = document.createElement('textarea');
+                textArea.value = text;
+                textArea.style.position = 'fixed';
+                textArea.style.left = '-999999px';
+                document.body.appendChild(textArea);
+                textArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textArea);
+                console.log('✓ Code copied via execCommand');
+              }
+            } catch (e) {
+              console.error('Copy failed:', e);
+            }
+          })();
+        `;
+        
+        chrome.devtools.inspectedWindow.eval(copyScript, (result, isException) => {
+          if (isException) {
+            console.error('Error copying via inspected window:', result);
+            // Последняя попытка: показываем код в консоли
+            console.log('Generated Python code:\n', code);
+            this.showNotification('Failed to copy. Code logged to console. Check DevTools console.', true);
+          } else {
+            copied = true;
+            this.showNotification('Python code copied to clipboard!');
+          }
+        });
+        return; // Выходим, так как ответ будет асинхронным
+      } catch (error) {
+        console.error('Inspected window copy failed:', error);
+      }
+    }
+    
+    if (copied) {
+      console.log('✓ Python code copied to clipboard');
+      this.showNotification('Python code copied to clipboard!');
+    } else {
+      // Если все методы не сработали, показываем код в консоли
+      console.log('Generated Python code:\n', code);
+      this.showNotification('Failed to copy. Code logged to console. Check DevTools console.', true);
+    }
+  }
+
+  showNotification(message, isError = false) {
+    // Создаем временное уведомление
+    const notification = document.createElement('div');
+    notification.textContent = message;
+    notification.style.cssText = `
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: ${isError ? '#f8d7da' : '#d4edda'};
+      color: ${isError ? '#721c24' : '#155724'};
+      padding: 12px 20px;
+      border-radius: 4px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+      z-index: 10001;
+      font-size: 14px;
+    `;
+    
+    document.body.appendChild(notification);
+    
+    setTimeout(() => {
+      notification.remove();
+    }, 3000);
   }
 }
 
@@ -536,9 +555,3 @@ document.addEventListener('DOMContentLoaded', () => {
   window.panelController = new PanelController();
 });
 
-// Очистка при закрытии
-window.addEventListener('beforeunload', () => {
-  if (window.panelController) {
-    window.panelController.destroy();
-  }
-});

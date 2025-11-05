@@ -1,4 +1,5 @@
-// DevTools панель для QA Utils
+// DevTools скрипт для создания панели QA Utils
+
 chrome.devtools.panels.create(
   "QA Utils",
   chrome.runtime.getURL("icons/icon48.png"),
@@ -7,4 +8,3 @@ chrome.devtools.panels.create(
     console.log("QA Utils панель создана");
   }
 );
-
