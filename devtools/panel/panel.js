@@ -204,9 +204,13 @@ class PanelController {
     this.requests = [];
     this.generator = new PythonCodeGenerator();
     this.selectedRequest = null;
+    this.urlColumnWidth = null; // Сохраняем ширину колонки URL
     this.initializeElements();
     this.attachEventListeners();
     this.setupNetworkListener();
+    this.setupColumnResizer();
+    this.setupDetailsPanelResizer();
+    this.setupThemeDetection();
   }
 
   initializeElements() {
@@ -223,17 +227,21 @@ class PanelController {
     this.detailsTabs = {
       headers: document.getElementById('tabHeaders'),
       payload: document.getElementById('tabPayload'),
-      preview: document.getElementById('tabPreview')
+      preview: document.getElementById('tabPreview'),
+      pythonDef: document.getElementById('tabPythonDef')
     };
     this.detailsContent = {
       headers: document.getElementById('contentHeaders'),
       payload: document.getElementById('contentPayload'),
-      preview: document.getElementById('contentPreview')
+      preview: document.getElementById('contentPreview'),
+      pythonDef: document.getElementById('contentPythonDef')
     };
     this.detailsClose = document.getElementById('detailsClose');
+    this.pythonDefCopy = document.getElementById('pythonDefCopy');
+    this.pythonDefCode = document.getElementById('pythonDefCode');
     
     // Проверка наличия элементов вкладок
-    if (!this.detailsTabs.headers || !this.detailsTabs.payload || !this.detailsTabs.preview) {
+    if (!this.detailsTabs.headers || !this.detailsTabs.payload || !this.detailsTabs.preview || !this.detailsTabs.pythonDef) {
       console.error('Details tabs not found');
     }
     if (!this.detailsContent.headers || !this.detailsContent.payload || !this.detailsContent.preview) {
@@ -286,6 +294,13 @@ class PanelController {
         if (e.target === this.detailsPanel) {
           this.hideDetailsPanel();
         }
+      });
+    }
+
+    // Обработчик кнопки Copy для Python Def
+    if (this.pythonDefCopy) {
+      this.pythonDefCopy.addEventListener('click', () => {
+        this.copyPythonCode();
       });
     }
   }
@@ -384,10 +399,23 @@ class PanelController {
       return;
     }
 
-    // Сортируем по времени (новые сверху)
-    const sortedRequests = [...this.requests].sort((a, b) => b.timestamp - a.timestamp);
+    // Сортируем по времени (новые внизу)
+    const sortedRequests = [...this.requests].sort((a, b) => a.timestamp - b.timestamp);
 
     this.tableBody.innerHTML = sortedRequests.map(req => this.renderRequest(req)).join('');
+
+    // Применяем сохраненную ширину колонки URL если она была установлена
+    if (this.urlColumnWidth) {
+      const urlHeader = document.querySelector('.url-header');
+      if (urlHeader) {
+        urlHeader.style.width = `${this.urlColumnWidth}px`;
+        urlHeader.style.minWidth = `${this.urlColumnWidth}px`;
+        urlHeader.style.maxWidth = `${this.urlColumnWidth}px`;
+      }
+      document.querySelectorAll('.url-cell').forEach(cell => {
+        cell.style.maxWidth = `${this.urlColumnWidth - 20}px`;
+      });
+    }
 
     // Добавляем обработчики событий
     sortedRequests.forEach(req => {
@@ -417,11 +445,15 @@ class PanelController {
     const statusText = request.status || '-';
     const typeText = request.type ? this.getTypeDisplay(request.type) : '-';
     const timeText = request.time ? `${request.time.toFixed(0)}ms` : '-';
+    
+    // Определяем, нужно ли покрасить URL в красный (не 200-299)
+    const isErrorStatus = request.status && (request.status < 200 || request.status >= 300);
+    const urlCellClass = isErrorStatus ? 'url-cell url-error' : 'url-cell';
 
     return `
       <tr data-request-id="${request.id}">
-        <td><span class="method-badge ${methodClass}">${request.method}</span></td>
-        <td class="url-cell" title="${request.url}">${this.truncateUrl(request.url)}</td>
+        <td><span class="method-text ${methodClass}">${request.method.toLowerCase()}</span></td>
+        <td class="${urlCellClass}" title="${request.url}">${this.truncateUrl(request.url)}</td>
         <td><span class="status-badge ${statusClass}">${statusText}</span></td>
         <td class="type-cell">${typeText}</td>
         <td class="time-cell">${timeText}</td>
@@ -630,6 +662,7 @@ class PanelController {
     this.renderHeaders(request);
     this.renderPayload(request);
     this.renderPreview(request);
+    this.renderPythonDef(request);
 
     // Показываем панель и активируем первую вкладку
     this.detailsPanel.classList.add('show');
@@ -674,6 +707,29 @@ class PanelController {
     
     let html = '<div class="headers-section">';
     
+    // Request Info (URL, Method, Status)
+    html += '<div class="request-info-group">';
+    html += '<h3 class="headers-title">Request Info</h3>';
+    html += '<table class="headers-table">';
+    
+    // Method
+    const methodClass = `method-${request.method.toLowerCase()}`;
+    html += `<tr><td class="header-name">Method</td><td class="header-value"><span class="method-text ${methodClass}">${this.escapeHtml(request.method.toLowerCase())}</span></td></tr>`;
+    
+    // URL
+    html += `<tr><td class="header-name">URL</td><td class="header-value url-full">${this.escapeHtml(request.url)}</td></tr>`;
+    
+    // Status
+    if (request.status) {
+      const statusClass = this.getStatusClass(request.status);
+      html += `<tr><td class="header-name">Status</td><td class="header-value"><span class="status-badge ${statusClass}">${this.escapeHtml(request.status.toString())}</span></td></tr>`;
+    } else {
+      html += '<tr><td class="header-name">Status</td><td class="header-value">-</td></tr>';
+    }
+    
+    html += '</table>';
+    html += '</div>';
+    
     // Request Headers
     html += '<div class="headers-group">';
     html += '<h3 class="headers-title">Request Headers</h3>';
@@ -713,16 +769,60 @@ class PanelController {
     
     let html = '<div class="payload-section">';
     
+    // Извлекаем query params из URL
+    const queryParams = this.extractQueryParams(request.url);
+    
+    // Показываем Query Params если есть
+    if (queryParams && Object.keys(queryParams).length > 0) {
+      html += '<div class="params-group">';
+      html += '<h3 class="params-title">Query Params</h3>';
+      html += '<pre class="json-content">';
+      html += this.escapeHtml(JSON.stringify(queryParams, null, 2));
+      html += '</pre>';
+      html += '</div>';
+    }
+    
+    // Показываем Request Body если есть
     if (request.requestBody) {
+      html += '<div class="body-group">';
+      html += '<h3 class="params-title">Request Body</h3>';
       html += '<pre class="json-content">';
       html += this.escapeHtml(JSON.stringify(request.requestBody, null, 2));
       html += '</pre>';
-    } else {
+      html += '</div>';
+    } else if (!queryParams || Object.keys(queryParams).length === 0) {
       html += '<div class="empty">No payload</div>';
     }
     
     html += '</div>';
     payloadContent.innerHTML = html;
+  }
+
+  extractQueryParams(url) {
+    try {
+      const urlObj = new URL(url);
+      const params = {};
+      
+      urlObj.searchParams.forEach((value, key) => {
+        params[key] = value;
+      });
+      
+      return Object.keys(params).length > 0 ? params : null;
+    } catch (e) {
+      const match = url.match(/\?([^#]+)/);
+      if (!match) return null;
+      
+      const params = {};
+      const pairs = match[1].split('&');
+      pairs.forEach(pair => {
+        const [key, value] = pair.split('=');
+        if (key) {
+          params[decodeURIComponent(key)] = value ? decodeURIComponent(value) : '';
+        }
+      });
+      
+      return Object.keys(params).length > 0 ? params : null;
+    }
   }
 
   renderPreview(request) {
@@ -733,31 +833,524 @@ class PanelController {
     let html = '<div class="preview-section">';
     
     if (request.responseBody) {
-      html += '<pre class="json-content">';
+      let data = request.responseBody;
+      
+      // Пытаемся распарсить если это JSON строка
       if (typeof request.responseBody === 'string') {
-        // Пытаемся распарсить если это JSON строка
         try {
-          const parsed = JSON.parse(request.responseBody);
-          html += this.escapeHtml(JSON.stringify(parsed, null, 2));
+          data = JSON.parse(request.responseBody);
         } catch (e) {
+          // Если не JSON, показываем как текст
+          html += '<pre class="json-content">';
           html += this.escapeHtml(request.responseBody);
+          html += '</pre>';
+          html += '</div>';
+          previewContent.innerHTML = html;
+          return;
         }
-      } else {
-        html += this.escapeHtml(JSON.stringify(request.responseBody, null, 2));
       }
-      html += '</pre>';
+      
+      // Рендерим интерактивный JSON
+      this.jsonViewerCounter = 0; // Сбрасываем счетчик для уникальных ID
+      html += '<div class="json-viewer">';
+      html += this.renderInteractiveJson(data, 'root');
+      html += '</div>';
+      html += '</div>';
+      previewContent.innerHTML = html;
+      
+      // Добавляем обработчики событий для разворачивания/сворачивания
+      this.attachJsonViewerHandlers(previewContent);
     } else {
       html += '<div class="empty">No preview available</div>';
+      html += '</div>';
+      previewContent.innerHTML = html;
+    }
+  }
+
+  renderInteractiveJson(data, path = '', isInline = false, providedId = null) {
+    const type = this.getJsonType(data);
+    let html = '';
+    
+    if (type === 'object') {
+      const keys = Object.keys(data);
+      const id = providedId || `json-${++this.jsonViewerCounter}`;
+      
+      if (isInline) {
+        // Если это вложенный объект, не показываем стрелочку здесь (она уже показана напротив ключа)
+        html += `<span class="json-brace-open">{</span>`;
+        html += `<div class="json-children-inline" id="${id}" style="display: none;">`;
+        
+        keys.forEach((key, index) => {
+          const childPath = path ? `${path}.${key}` : key;
+          const isLast = index === keys.length - 1;
+          const childType = this.getJsonType(data[key]);
+          const isComplexType = childType === 'object' || childType === 'array';
+          const childId = isComplexType ? `json-${++this.jsonViewerCounter}` : null;
+          
+          html += `<div class="json-line">`;
+          html += `<span class="json-line-content">`;
+          if (isComplexType) {
+            html += `<span class="json-toggle" data-target="${childId}">`;
+            html += `<span class="json-toggle-icon">▶</span>`;
+            html += `</span>`;
+          }
+          html += `<span class="json-key">"${this.escapeHtml(key)}"</span>: `;
+          html += `</span>`;
+          if (isComplexType) {
+            html += this.renderInteractiveJson(data[key], childPath, true, childId);
+          } else {
+            html += `<span class="json-line-content">`;
+            html += this.renderInteractiveJson(data[key], childPath, true, childId);
+            html += `</span>`;
+          }
+          if (!isLast) {
+            html += `<span class="json-comma">,</span>`;
+          }
+          html += `</div>`;
+        });
+        
+        html += `</div>`;
+        html += `<div class="json-brace-close">`;
+        html += `<span class="json-brace">}</span>`;
+        html += `</div>`;
+      } else {
+        // Корневой объект
+        html += `<div class="json-item json-object">`;
+        html += `<div class="json-item-header">`;
+        html += `<span class="json-toggle" data-target="${id}">`;
+        html += `<span class="json-toggle-icon">▶</span>`;
+        html += `</span>`;
+        html += `<span class="json-brace">{</span>`;
+        html += `</div>`;
+        html += `<div class="json-children" id="${id}" style="display: none;">`;
+        
+        keys.forEach((key, index) => {
+          const childPath = path ? `${path}.${key}` : key;
+          const isLast = index === keys.length - 1;
+          const childType = this.getJsonType(data[key]);
+          const isComplexType = childType === 'object' || childType === 'array';
+          const childId = isComplexType ? `json-${++this.jsonViewerCounter}` : null;
+          
+          html += `<div class="json-line">`;
+          html += `<span class="json-line-content">`;
+          if (isComplexType) {
+            html += `<span class="json-toggle" data-target="${childId}">`;
+            html += `<span class="json-toggle-icon">▶</span>`;
+            html += `</span>`;
+          }
+          html += `<span class="json-key">"${this.escapeHtml(key)}"</span>: `;
+          html += `</span>`;
+          if (isComplexType) {
+            html += this.renderInteractiveJson(data[key], childPath, true, childId);
+          } else {
+            html += `<span class="json-line-content">`;
+            html += this.renderInteractiveJson(data[key], childPath, true, childId);
+            html += `</span>`;
+          }
+          html += `</div>`;
+          html += `<div class="json-brace-close">`;
+          html += `<span class="json-brace">}</span>`;
+          if (!isLast) {
+            html += `<span class="json-comma">,</span>`;
+          }
+          html += `</div>`;
+        });
+        
+        html += `</div>`;
+        html += `</div>`;
+      }
+    } else if (type === 'array') {
+      const id = providedId || `json-${++this.jsonViewerCounter}`;
+      
+      if (isInline) {
+        // Если это вложенный массив, не показываем стрелочку здесь (она уже показана напротив индекса)
+        html += `<span class="json-brace-open">[</span>`;
+        html += `<div class="json-children-inline" id="${id}" style="display: none;">`;
+        
+        data.forEach((item, index) => {
+          const childPath = path ? `${path}[${index}]` : `[${index}]`;
+          const isLast = index === data.length - 1;
+          const childType = this.getJsonType(item);
+          const isComplexType = childType === 'object' || childType === 'array';
+          const childId = isComplexType ? `json-${++this.jsonViewerCounter}` : null;
+          
+          html += `<div class="json-line">`;
+          html += `<span class="json-line-content">`;
+          if (isComplexType) {
+            html += `<span class="json-toggle" data-target="${childId}">`;
+            html += `<span class="json-toggle-icon">▶</span>`;
+            html += `</span>`;
+          }
+          html += `<span class="json-index">[${index}]</span>: `;
+          html += `</span>`;
+          if (isComplexType) {
+            html += this.renderInteractiveJson(item, childPath, true, childId);
+          } else {
+            html += `<span class="json-line-content">`;
+            html += this.renderInteractiveJson(item, childPath, true, childId);
+            html += `</span>`;
+          }
+          html += `</div>`;
+          html += `<div class="json-brace-close">`;
+          html += `<span class="json-brace">]</span>`;
+          if (!isLast) {
+            html += `<span class="json-comma">,</span>`;
+          }
+          html += `</div>`;
+        });
+        
+        html += `</div>`;
+      } else {
+        // Корневой массив
+        html += `<div class="json-item json-array">`;
+        html += `<div class="json-item-header">`;
+        html += `<span class="json-toggle" data-target="${id}">`;
+        html += `<span class="json-toggle-icon">▶</span>`;
+        html += `</span>`;
+        html += `<span class="json-brace">[</span>`;
+        html += `</div>`;
+        html += `<div class="json-children" id="${id}" style="display: none;">`;
+        
+        data.forEach((item, index) => {
+          const childPath = path ? `${path}[${index}]` : `[${index}]`;
+          const isLast = index === data.length - 1;
+          const childType = this.getJsonType(item);
+          const isComplexType = childType === 'object' || childType === 'array';
+          const childId = isComplexType ? `json-${++this.jsonViewerCounter}` : null;
+          
+          html += `<div class="json-line">`;
+          html += `<span class="json-line-content">`;
+          if (isComplexType) {
+            html += `<span class="json-toggle" data-target="${childId}">`;
+            html += `<span class="json-toggle-icon">▶</span>`;
+            html += `</span>`;
+          }
+          html += `<span class="json-index">[${index}]</span>: `;
+          html += `</span>`;
+          if (isComplexType) {
+            html += this.renderInteractiveJson(item, childPath, true, childId);
+          } else {
+            html += `<span class="json-line-content">`;
+            html += this.renderInteractiveJson(item, childPath, true, childId);
+            html += `</span>`;
+          }
+          html += `</div>`;
+          if (!isLast) {
+            html += `<span class="json-comma">,</span>`;
+          }
+        });
+        
+        html += `</div>`;
+        html += `<div class="json-brace-close">`;
+        html += `<span class="json-brace">]</span>`;
+        html += `</div>`;
+        html += `</div>`;
+      }
+    } else {
+      // Примитивные типы
+      html += `<span class="json-value json-${type}">`;
+      if (type === 'string') {
+        html += `"${this.escapeHtml(String(data))}"`;
+      } else if (type === 'null') {
+        html += 'null';
+      } else if (type === 'undefined') {
+        html += 'undefined';
+      } else {
+        html += this.escapeHtml(String(data));
+      }
+      html += `</span>`;
     }
     
-    html += '</div>';
-    previewContent.innerHTML = html;
+    return html;
+  }
+
+  getJsonType(value) {
+    if (value === null) return 'null';
+    if (value === undefined) return 'undefined';
+    if (Array.isArray(value)) return 'array';
+    if (typeof value === 'object') return 'object';
+    return typeof value;
+  }
+
+  attachJsonViewerHandlers(container) {
+    const toggles = container.querySelectorAll('.json-toggle');
+    
+    toggles.forEach(toggle => {
+      toggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const targetId = toggle.getAttribute('data-target');
+        const children = container.querySelector(`#${targetId}`);
+        const icon = toggle.querySelector('.json-toggle-icon');
+        
+        if (children) {
+          const isExpanded = children.style.display !== 'none';
+          
+          if (isExpanded) {
+            children.style.display = 'none';
+            icon.textContent = '▶';
+            toggle.classList.remove('expanded');
+          } else {
+            children.style.display = '';
+            icon.textContent = '▼';
+            toggle.classList.add('expanded');
+          }
+        }
+      });
+    });
+  }
+
+  renderPythonDef(request) {
+    if (!this.detailsContent || !this.detailsContent.pythonDef || !this.pythonDefCode) return;
+    
+    const code = this.generator.generateFunction(request);
+    this.currentPythonCode = code; // Сохраняем код для копирования
+    
+    // Форматируем код для отображения
+    const formattedCode = this.escapeHtml(code);
+    
+    this.pythonDefCode.innerHTML = `<pre class="python-code">${formattedCode}</pre>`;
+  }
+
+  async copyPythonCode() {
+    if (!this.currentPythonCode) {
+      this.showNotification('No code to copy', true);
+      return;
+    }
+    
+    const code = this.currentPythonCode;
+    let copied = false;
+    
+    // Метод 1: Используем navigator.clipboard (если доступен)
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(code);
+        copied = true;
+      } catch (error) {
+        console.log('navigator.clipboard failed, trying fallback:', error);
+      }
+    }
+    
+    // Метод 2: Fallback через execCommand
+    if (!copied) {
+      try {
+        const textArea = document.createElement('textarea');
+        textArea.value = code;
+        textArea.style.position = 'fixed';
+        textArea.style.left = '-999999px';
+        textArea.style.top = '-999999px';
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        
+        const successful = document.execCommand('copy');
+        document.body.removeChild(textArea);
+        
+        if (successful) {
+          copied = true;
+        } else {
+          throw new Error('execCommand failed');
+        }
+      } catch (error) {
+        console.log('execCommand failed, trying background script:', error);
+      }
+    }
+    
+    // Метод 3: Через inspected window
+    if (!copied) {
+      try {
+        const copyScript = `
+          (function() {
+            const text = ${JSON.stringify(code)};
+            try {
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(() => {
+                  console.log('✓ Code copied via clipboard API');
+                }).catch(() => {
+                  const textArea = document.createElement('textarea');
+                  textArea.value = text;
+                  textArea.style.position = 'fixed';
+                  textArea.style.left = '-999999px';
+                  document.body.appendChild(textArea);
+                  textArea.select();
+                  document.execCommand('copy');
+                  document.body.removeChild(textArea);
+                  console.log('✓ Code copied via execCommand');
+                });
+              } else {
+                const textArea = document.createElement('textarea');
+                textArea.value = text;
+                textArea.style.position = 'fixed';
+                textArea.style.left = '-999999px';
+                document.body.appendChild(textArea);
+                textArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textArea);
+                console.log('✓ Code copied via execCommand');
+              }
+            } catch (e) {
+              console.error('Copy failed:', e);
+            }
+          })();
+        `;
+        
+        chrome.devtools.inspectedWindow.eval(copyScript, (result, isException) => {
+          if (isException) {
+            console.error('Error copying via inspected window:', result);
+            console.log('Generated Python code:\n', code);
+            this.showNotification('Failed to copy. Code logged to console.', true);
+          } else {
+            copied = true;
+            this.showNotification('Python code copied to clipboard!');
+          }
+        });
+        return;
+      } catch (error) {
+        console.error('Inspected window copy failed:', error);
+      }
+    }
+    
+    if (copied) {
+      this.showNotification('Python code copied to clipboard!');
+    } else {
+      console.log('Generated Python code:\n', code);
+      this.showNotification('Failed to copy. Code logged to console.', true);
+    }
   }
 
   escapeHtml(text) {
     const div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
+  }
+
+  setupColumnResizer() {
+    const resizer = document.querySelector('.resizer[data-column="url"]');
+    if (!resizer) return;
+
+    let isResizing = false;
+    let startX = 0;
+    let startWidth = 0;
+    const urlHeader = resizer.closest('th');
+    const table = document.getElementById('requestsTable');
+
+    const handleMouseDown = (e) => {
+      isResizing = true;
+      startX = e.pageX;
+      startWidth = urlHeader.offsetWidth;
+      resizer.classList.add('active');
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+      e.preventDefault();
+    };
+
+    const handleMouseMove = (e) => {
+      if (!isResizing) return;
+      
+      const diff = e.pageX - startX;
+      const newWidth = startWidth + diff;
+      const minWidth = 100;
+      const maxWidth = table.offsetWidth * 0.7;
+      
+      if (newWidth >= minWidth && newWidth <= maxWidth) {
+        urlHeader.style.width = `${newWidth}px`;
+        urlHeader.style.minWidth = `${newWidth}px`;
+        urlHeader.style.maxWidth = `${newWidth}px`;
+        
+        // Сохраняем ширину для последующего применения
+        this.urlColumnWidth = newWidth;
+        
+        // Обновляем ширину ячеек URL
+        document.querySelectorAll('.url-cell').forEach(cell => {
+          cell.style.maxWidth = `${newWidth - 20}px`;
+        });
+      }
+    };
+
+    const handleMouseUp = () => {
+      if (isResizing) {
+        isResizing = false;
+        resizer.classList.remove('active');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+      }
+    };
+
+    resizer.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+  }
+
+  setupDetailsPanelResizer() {
+    const resizer = document.querySelector('.details-resizer[data-panel="details"]');
+    if (!resizer) return;
+
+    let isResizing = false;
+    let startX = 0;
+    let startWidth = 0;
+    const detailsPanel = document.getElementById('detailsPanel');
+
+    const handleMouseDown = (e) => {
+      if (!detailsPanel.classList.contains('show')) return;
+      
+      isResizing = true;
+      startX = e.pageX;
+      startWidth = detailsPanel.offsetWidth;
+      resizer.classList.add('active');
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+      e.preventDefault();
+    };
+
+    const handleMouseMove = (e) => {
+      if (!isResizing) return;
+      
+      const diff = startX - e.pageX; // Инвертируем, так как resizer слева
+      const newWidth = startWidth + diff;
+      const minWidth = 300;
+      const maxWidth = window.innerWidth * 0.8;
+      
+      if (newWidth >= minWidth && newWidth <= maxWidth) {
+        detailsPanel.style.width = `${newWidth}px`;
+        detailsPanel.style.minWidth = `${newWidth}px`;
+        detailsPanel.style.maxWidth = `${newWidth}px`;
+      }
+    };
+
+    const handleMouseUp = () => {
+      if (isResizing) {
+        isResizing = false;
+        resizer.classList.remove('active');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+      }
+    };
+
+    resizer.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+  }
+
+  setupThemeDetection() {
+    // Определяем тему через media query
+    const darkModeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    
+    const applyTheme = (isDark) => {
+      if (isDark) {
+        document.body.classList.add('dark-theme');
+        document.body.classList.remove('light-theme');
+      } else {
+        document.body.classList.add('light-theme');
+        document.body.classList.remove('dark-theme');
+      }
+    };
+    
+    // Применяем тему при загрузке
+    applyTheme(darkModeQuery.matches);
+    
+    // Слушаем изменения темы
+    darkModeQuery.addEventListener('change', (e) => {
+      applyTheme(e.matches);
+    });
   }
 }
 
