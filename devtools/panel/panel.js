@@ -213,6 +213,32 @@ class PanelController {
     this.tableBody = document.getElementById('requestsTableBody');
     this.contextMenu = document.getElementById('contextMenu');
     this.generateDefItem = document.getElementById('generateDefItem');
+    this.detailsPanel = document.getElementById('detailsPanel');
+    
+    if (!this.tableBody || !this.contextMenu || !this.generateDefItem || !this.detailsPanel) {
+      console.error('Required elements not found');
+      return;
+    }
+    
+    this.detailsTabs = {
+      headers: document.getElementById('tabHeaders'),
+      payload: document.getElementById('tabPayload'),
+      preview: document.getElementById('tabPreview')
+    };
+    this.detailsContent = {
+      headers: document.getElementById('contentHeaders'),
+      payload: document.getElementById('contentPayload'),
+      preview: document.getElementById('contentPreview')
+    };
+    this.detailsClose = document.getElementById('detailsClose');
+    
+    // Проверка наличия элементов вкладок
+    if (!this.detailsTabs.headers || !this.detailsTabs.payload || !this.detailsTabs.preview) {
+      console.error('Details tabs not found');
+    }
+    if (!this.detailsContent.headers || !this.detailsContent.payload || !this.detailsContent.preview) {
+      console.error('Details content panels not found');
+    }
   }
 
   attachEventListeners() {
@@ -226,7 +252,7 @@ class PanelController {
 
     // Закрываем меню при клике вне его
     document.addEventListener('click', (e) => {
-      if (!this.contextMenu.contains(e.target)) {
+      if (!this.contextMenu.contains(e.target) && !this.contextMenu.classList.contains('hidden')) {
         this.hideContextMenu();
       }
     });
@@ -235,6 +261,33 @@ class PanelController {
     this.contextMenu.addEventListener('click', (e) => {
       e.stopPropagation();
     });
+
+    // Обработчики вкладок детального просмотра
+    if (this.detailsTabs && this.detailsTabs.headers) {
+      Object.keys(this.detailsTabs).forEach(tabKey => {
+        if (this.detailsTabs[tabKey]) {
+          this.detailsTabs[tabKey].addEventListener('click', () => {
+            this.switchDetailsTab(tabKey);
+          });
+        }
+      });
+    }
+
+    // Закрытие панели деталей
+    if (this.detailsClose) {
+      this.detailsClose.addEventListener('click', () => {
+        this.hideDetailsPanel();
+      });
+    }
+    
+    // Закрытие панели деталей при клике вне её
+    if (this.detailsPanel) {
+      this.detailsPanel.addEventListener('click', (e) => {
+        if (e.target === this.detailsPanel) {
+          this.hideDetailsPanel();
+        }
+      });
+    }
   }
 
   setupNetworkListener() {
@@ -274,6 +327,8 @@ class PanelController {
         time: null,
         requestBody: null,
         responseBody: null,
+        requestHeaders: request.request.headers || [],
+        responseHeaders: request.response ? (request.response.headers || []) : [],
         timestamp: Date.now()
       };
 
@@ -338,8 +393,18 @@ class PanelController {
     sortedRequests.forEach(req => {
       const row = document.querySelector(`[data-request-id="${req.id}"]`);
       if (row) {
+        // Левый клик - показать детали
+        row.addEventListener('click', (e) => {
+          // Не показываем детали если кликнули на контекстное меню или если меню открыто
+          if (!this.contextMenu.contains(e.target) && !this.contextMenu.classList.contains('show')) {
+            this.showRequestDetails(req);
+          }
+        });
+        
+        // Правый клик - контекстное меню
         row.addEventListener('contextmenu', (e) => {
           e.preventDefault();
+          e.stopPropagation();
           this.showContextMenu(e, req);
         });
       }
@@ -547,6 +612,152 @@ class PanelController {
     setTimeout(() => {
       notification.remove();
     }, 3000);
+  }
+
+  showRequestDetails(request) {
+    if (!this.detailsPanel) return;
+    
+    // Выделяем выбранную строку
+    document.querySelectorAll('tbody tr').forEach(row => {
+      row.classList.remove('selected');
+    });
+    const row = document.querySelector(`[data-request-id="${request.id}"]`);
+    if (row) {
+      row.classList.add('selected');
+    }
+
+    // Заполняем детали
+    this.renderHeaders(request);
+    this.renderPayload(request);
+    this.renderPreview(request);
+
+    // Показываем панель и активируем первую вкладку
+    this.detailsPanel.classList.add('show');
+    this.switchDetailsTab('headers');
+  }
+
+  hideDetailsPanel() {
+    if (!this.detailsPanel) return;
+    
+    this.detailsPanel.classList.remove('show');
+    document.querySelectorAll('tbody tr').forEach(row => {
+      row.classList.remove('selected');
+    });
+  }
+
+  switchDetailsTab(tabKey) {
+    if (!this.detailsTabs || !this.detailsContent) return;
+    
+    // Убираем активность со всех вкладок
+    Object.values(this.detailsTabs).forEach(tab => {
+      if (tab) tab.classList.remove('active');
+    });
+    
+    // Скрываем весь контент
+    Object.values(this.detailsContent).forEach(content => {
+      if (content) content.classList.remove('active');
+    });
+
+    // Активируем выбранную вкладку и контент
+    if (this.detailsTabs[tabKey]) {
+      this.detailsTabs[tabKey].classList.add('active');
+    }
+    if (this.detailsContent[tabKey]) {
+      this.detailsContent[tabKey].classList.add('active');
+    }
+  }
+
+  renderHeaders(request) {
+    if (!this.detailsContent || !this.detailsContent.headers) return;
+    
+    const headersContent = this.detailsContent.headers;
+    
+    let html = '<div class="headers-section">';
+    
+    // Request Headers
+    html += '<div class="headers-group">';
+    html += '<h3 class="headers-title">Request Headers</h3>';
+    html += '<table class="headers-table">';
+    if (request.requestHeaders && request.requestHeaders.length > 0) {
+      request.requestHeaders.forEach(header => {
+        html += `<tr><td class="header-name">${this.escapeHtml(header.name)}</td><td class="header-value">${this.escapeHtml(header.value)}</td></tr>`;
+      });
+    } else {
+      html += '<tr><td colspan="2" class="empty">No request headers</td></tr>';
+    }
+    html += '</table>';
+    html += '</div>';
+
+    // Response Headers
+    html += '<div class="headers-group">';
+    html += '<h3 class="headers-title">Response Headers</h3>';
+    html += '<table class="headers-table">';
+    if (request.responseHeaders && request.responseHeaders.length > 0) {
+      request.responseHeaders.forEach(header => {
+        html += `<tr><td class="header-name">${this.escapeHtml(header.name)}</td><td class="header-value">${this.escapeHtml(header.value)}</td></tr>`;
+      });
+    } else {
+      html += '<tr><td colspan="2" class="empty">No response headers</td></tr>';
+    }
+    html += '</table>';
+    html += '</div>';
+
+    html += '</div>';
+    headersContent.innerHTML = html;
+  }
+
+  renderPayload(request) {
+    if (!this.detailsContent || !this.detailsContent.payload) return;
+    
+    const payloadContent = this.detailsContent.payload;
+    
+    let html = '<div class="payload-section">';
+    
+    if (request.requestBody) {
+      html += '<pre class="json-content">';
+      html += this.escapeHtml(JSON.stringify(request.requestBody, null, 2));
+      html += '</pre>';
+    } else {
+      html += '<div class="empty">No payload</div>';
+    }
+    
+    html += '</div>';
+    payloadContent.innerHTML = html;
+  }
+
+  renderPreview(request) {
+    if (!this.detailsContent || !this.detailsContent.preview) return;
+    
+    const previewContent = this.detailsContent.preview;
+    
+    let html = '<div class="preview-section">';
+    
+    if (request.responseBody) {
+      html += '<pre class="json-content">';
+      if (typeof request.responseBody === 'string') {
+        // Пытаемся распарсить если это JSON строка
+        try {
+          const parsed = JSON.parse(request.responseBody);
+          html += this.escapeHtml(JSON.stringify(parsed, null, 2));
+        } catch (e) {
+          html += this.escapeHtml(request.responseBody);
+        }
+      } else {
+        html += this.escapeHtml(JSON.stringify(request.responseBody, null, 2));
+      }
+      html += '</pre>';
+    } else {
+      html += '<div class="empty">No preview available</div>';
+    }
+    
+    html += '</div>';
+    previewContent.innerHTML = html;
+  }
+
+  escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
   }
 }
 

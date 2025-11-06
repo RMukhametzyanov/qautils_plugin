@@ -11,23 +11,43 @@
     <div class="header">
       <h1>Network Requests</h1>
     </div>
-    <div class="table-container">
-      <table id="requestsTable">
-        <thead>
-          <tr>
-            <th>Method</th>
-            <th>URL</th>
-            <th>Status</th>
-            <th>Type</th>
-            <th>Time</th>
-          </tr>
-        </thead>
-        <tbody id="requestsTableBody">
-          <tr>
-            <td colspan="5" class="empty-message">Запросы будут отображаться здесь</td>
-          </tr>
-        </tbody>
-      </table>
+    <div class="main-content">
+      <div class="table-container">
+        <table id="requestsTable">
+          <thead>
+            <tr>
+              <th>Method</th>
+              <th>URL</th>
+              <th>Status</th>
+              <th>Type</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody id="requestsTableBody">
+            <tr>
+              <td colspan="5" class="empty-message">Запросы будут отображаться здесь</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Панель детального просмотра -->
+      <div id="detailsPanel" class="details-panel">
+        <div class="details-header">
+          <h2 class="details-title">Request Details</h2>
+          <button id="detailsClose" class="details-close" title="Close">×</button>
+        </div>
+        <div class="details-tabs">
+          <div class="details-tab active" id="tabHeaders">Headers</div>
+          <div class="details-tab" id="tabPayload">Payload</div>
+          <div class="details-tab" id="tabPreview">Preview</div>
+        </div>
+        <div class="details-content">
+          <div class="details-content-panel active" id="contentHeaders"></div>
+          <div class="details-content-panel" id="contentPayload"></div>
+          <div class="details-content-panel" id="contentPreview"></div>
+        </div>
+      </div>
     </div>
   </div>
 
