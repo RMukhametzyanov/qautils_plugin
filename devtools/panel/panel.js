@@ -205,7 +205,12 @@ class PanelController {
     this.generator = new PythonCodeGenerator();
     this.selectedRequest = null;
     this.urlColumnWidth = null; // Сохраняем ширину колонки URL
+    this.settingsStorageKey = 'qautils.clientsFolders.v1';
+    this.selectedFolders = [];
+    this.implementedEndpoints = new Map();
+    this.isRefreshingFolders = false;
     this.initializeElements();
+    this.restoreSettings();
     this.attachEventListeners();
     this.setupNetworkListener();
     this.setupColumnResizer();
@@ -239,6 +244,10 @@ class PanelController {
     this.detailsClose = document.getElementById('detailsClose');
     this.pythonDefCopy = document.getElementById('pythonDefCopy');
     this.pythonDefCode = document.getElementById('pythonDefCode');
+    this.clientsFolderInput = document.getElementById('clientsFolderInput');
+    this.addClientsFolderButton = document.getElementById('addClientsFolderButton');
+    this.refreshClientsFoldersButton = document.getElementById('refreshClientsFoldersButton');
+    this.selectedFoldersList = document.getElementById('selectedFoldersList');
     
     // Проверка наличия элементов вкладок
     if (!this.detailsTabs.headers || !this.detailsTabs.payload || !this.detailsTabs.preview || !this.detailsTabs.pythonDef) {
@@ -250,6 +259,20 @@ class PanelController {
   }
 
   attachEventListeners() {
+    if (this.addClientsFolderButton && this.clientsFolderInput) {
+      this.addClientsFolderButton.addEventListener('click', () => {
+        this.clientsFolderInput.click();
+      });
+      this.clientsFolderInput.addEventListener('change', async (event) => {
+        await this.handleFolderSelection(event);
+      });
+    }
+    if (this.refreshClientsFoldersButton) {
+      this.refreshClientsFoldersButton.addEventListener('click', async () => {
+        await this.refreshAllFolders();
+      });
+    }
+
     // Обработчик клика на пункт меню "generate def"
     this.generateDefItem.addEventListener('click', () => {
       if (this.selectedRequest) {
@@ -450,15 +473,266 @@ class PanelController {
     const isErrorStatus = request.status && (request.status < 200 || request.status >= 300);
     const urlCellClass = isErrorStatus ? 'url-cell url-error' : 'url-cell';
 
+    const endpointPath = this.extractEndpointPath(request.url);
+    const implementation = this.getImplementationForPath(endpointPath);
+    const implementationClass = implementation ? 'request-implemented' : 'request-missing';
+    const implementationBadge = implementation
+      ? `<span class="implementation-badge implemented" title="${this.escapeHtml(`${implementation.functionName} (${implementation.filePath})`)}">implemented</span>`
+      : '<span class="implementation-badge missing">missing</span>';
+
     return `
-      <tr data-request-id="${request.id}">
+      <tr data-request-id="${request.id}" class="${implementationClass}">
         <td><span class="method-text ${methodClass}">${request.method.toLowerCase()}</span></td>
-        <td class="${urlCellClass}" title="${request.url}">${this.truncateUrl(request.url)}</td>
+        <td class="${urlCellClass}" title="${request.url}">${this.truncateUrl(request.url)}${implementationBadge}</td>
         <td><span class="status-badge ${statusClass}">${statusText}</span></td>
         <td class="type-cell">${typeText}</td>
         <td class="time-cell">${timeText}</td>
       </tr>
     `;
+  }
+
+  async handleFolderSelection(event) {
+    const files = Array.from(event.target.files || []);
+    if (!files.length) {
+      this.isRefreshingFolders = false;
+      this.resetRefreshButtonState();
+      return;
+    }
+
+    if (this.isRefreshingFolders) {
+      this.selectedFolders = [];
+    }
+
+    const filesByRoot = new Map();
+    for (const file of files) {
+      const relativePath = file.webkitRelativePath || file.name;
+      const rootFolder = relativePath.split('/')[0] || relativePath.split('\\')[0];
+      if (!filesByRoot.has(rootFolder)) {
+        filesByRoot.set(rootFolder, []);
+      }
+      filesByRoot.get(rootFolder).push(file);
+    }
+
+    for (const [folderName, folderFiles] of filesByRoot.entries()) {
+      const endpoints = await this.extractImplementedEndpointsFromFiles(folderFiles);
+      const id = `${folderName}__${Date.now()}__${Math.random().toString(36).slice(2, 8)}`;
+      this.selectedFolders.push({
+        id,
+        folderName,
+        endpoints
+      });
+    }
+
+    this.persistSettings();
+    this.rebuildImplementedEndpoints();
+    this.renderSelectedFolders();
+    this.renderRequests();
+    this.clientsFolderInput.value = '';
+    this.isRefreshingFolders = false;
+    this.resetRefreshButtonState();
+    this.showNotification('Индекс клиентов обновлен');
+  }
+
+  async refreshAllFolders() {
+    if (!this.selectedFolders.length) {
+      this.showNotification('Нет подключенных папок для обновления', true);
+      return;
+    }
+
+    if (this.refreshClientsFoldersButton) {
+      this.refreshClientsFoldersButton.disabled = true;
+      this.refreshClientsFoldersButton.textContent = 'Обновление...';
+    }
+
+    this.showNotification('Выберите папки заново для переобновления индекса');
+    this.isRefreshingFolders = true;
+    if (this.clientsFolderInput) {
+      this.clientsFolderInput.click();
+    }
+    // Кнопка вернется в обычное состояние в handleFolderSelection.
+  }
+
+  async extractImplementedEndpointsFromFiles(files) {
+    const pyFiles = files.filter(file => (file.webkitRelativePath || file.name).toLowerCase().endsWith('.py'));
+    const endpoints = [];
+
+    for (const file of pyFiles) {
+      const content = await file.text();
+      const filePath = file.webkitRelativePath || file.name;
+      endpoints.push(...this.extractEndpointsFromPythonContent(content, filePath));
+    }
+
+    return endpoints;
+  }
+
+  extractEndpointsFromPythonContent(content, filePath) {
+    const result = [];
+    const lines = content.split('\n');
+    let currentFunctionName = null;
+    let currentSuffixUrl = null;
+
+    for (const line of lines) {
+      const functionMatch = line.match(/^\s*def\s+([a-zA-Z0-9_]+)\s*\(/);
+      if (functionMatch) {
+        currentFunctionName = functionMatch[1];
+        currentSuffixUrl = null;
+      }
+
+      const suffixMatch = line.match(/^\s*suffix_url\s*=\s*["']([^"']+)["']/);
+      if (suffixMatch) {
+        currentSuffixUrl = suffixMatch[1];
+        const normalized = this.normalizeEndpointPath(currentSuffixUrl);
+        if (normalized && currentFunctionName) {
+          result.push({
+            endpoint: normalized,
+            functionName: currentFunctionName,
+            filePath
+          });
+        }
+      }
+
+      const directUrlMatch = line.match(/client\.(?:get|post|put|patch|delete|request)\([^)]*url\s*=\s*["']([^"']+)["']/);
+      if (directUrlMatch) {
+        const normalized = this.normalizeEndpointPath(directUrlMatch[1]);
+        if (normalized && currentFunctionName) {
+          result.push({
+            endpoint: normalized,
+            functionName: currentFunctionName,
+            filePath
+          });
+        }
+      }
+
+      if (/url\s*=\s*suffix_url/.test(line) && currentSuffixUrl && currentFunctionName) {
+        const normalized = this.normalizeEndpointPath(currentSuffixUrl);
+        if (normalized) {
+          result.push({
+            endpoint: normalized,
+            functionName: currentFunctionName,
+            filePath
+          });
+        }
+      }
+    }
+
+    return result;
+  }
+
+  normalizeEndpointPath(path) {
+    if (!path || typeof path !== 'string') {
+      return null;
+    }
+    const cleanPath = path.split('?')[0].trim();
+    if (!cleanPath.startsWith('/')) {
+      return null;
+    }
+    return cleanPath.replace(/\/+$/, '').toLowerCase() || '/';
+  }
+
+  extractEndpointPath(url) {
+    try {
+      const parsed = new URL(url);
+      return this.normalizeEndpointPath(parsed.pathname);
+    } catch (e) {
+      const withoutQuery = url.split('?')[0];
+      return this.normalizeEndpointPath(withoutQuery);
+    }
+  }
+
+  rebuildImplementedEndpoints() {
+    this.implementedEndpoints = new Map();
+    for (const folder of this.selectedFolders) {
+      for (const item of folder.endpoints || []) {
+        if (!item || !item.endpoint) {
+          continue;
+        }
+        if (!this.implementedEndpoints.has(item.endpoint)) {
+          this.implementedEndpoints.set(item.endpoint, item);
+        }
+      }
+    }
+  }
+
+  getImplementationForPath(path) {
+    if (!path) {
+      return null;
+    }
+    return this.implementedEndpoints.get(path) || null;
+  }
+
+  renderSelectedFolders() {
+    if (!this.selectedFoldersList) {
+      return;
+    }
+    if (!this.selectedFolders.length) {
+      this.selectedFoldersList.innerHTML = '<div class="selected-folder-meta">Папки не добавлены</div>';
+      return;
+    }
+
+    this.selectedFoldersList.innerHTML = this.selectedFolders.map(folder => {
+      const endpointCount = (folder.endpoints || []).length;
+      return `
+        <div class="selected-folder-item">
+          <div class="selected-folder-meta" title="${this.escapeHtml(folder.folderName)}">${this.escapeHtml(folder.folderName)} (${endpointCount})</div>
+          <button class="remove-folder-btn" data-folder-id="${folder.id}">Удалить</button>
+        </div>
+      `;
+    }).join('');
+
+    this.selectedFoldersList.querySelectorAll('.remove-folder-btn').forEach(button => {
+      button.addEventListener('click', (event) => {
+        const folderId = event.currentTarget.getAttribute('data-folder-id');
+        this.removeFolder(folderId);
+      });
+    });
+  }
+
+  removeFolder(folderId) {
+    this.selectedFolders = this.selectedFolders.filter(folder => folder.id !== folderId);
+    this.persistSettings();
+    this.rebuildImplementedEndpoints();
+    this.renderSelectedFolders();
+    this.renderRequests();
+  }
+
+  persistSettings() {
+    const payload = this.selectedFolders.map(folder => ({
+      id: folder.id,
+      folderName: folder.folderName,
+      endpoints: folder.endpoints || []
+    }));
+    try {
+      localStorage.setItem(this.settingsStorageKey, JSON.stringify(payload));
+    } catch (e) {
+      console.warn('Failed to persist settings', e);
+    }
+  }
+
+  restoreSettings() {
+    try {
+      const raw = localStorage.getItem(this.settingsStorageKey);
+      if (!raw) {
+        this.renderSelectedFolders();
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        this.selectedFolders = parsed;
+      }
+    } catch (e) {
+      this.selectedFolders = [];
+    }
+
+    this.rebuildImplementedEndpoints();
+    this.renderSelectedFolders();
+  }
+
+  resetRefreshButtonState() {
+    if (!this.refreshClientsFoldersButton) {
+      return;
+    }
+    this.refreshClientsFoldersButton.disabled = false;
+    this.refreshClientsFoldersButton.textContent = 'Обновить';
   }
 
   getStatusClass(status) {

@@ -10,6 +10,19 @@
   <div class="container">
     <div class="header">
       <h1>Network Requests</h1>
+      <div class="settings-block">
+        <details id="settingsDetails" class="settings-details">
+          <summary>Настройки</summary>
+          <div class="settings-content">
+            <input id="clientsFolderInput" type="file" webkitdirectory directory multiple hidden>
+            <div class="settings-actions">
+              <button id="addClientsFolderButton" class="settings-button">Добавить папку clients</button>
+              <button id="refreshClientsFoldersButton" class="settings-button settings-button-secondary">Обновить</button>
+            </div>
+            <div id="selectedFoldersList" class="selected-folders-list"></div>
+          </div>
+        </details>
+      </div>
     </div>
     <div class="main-content">
       <div class="table-container">
