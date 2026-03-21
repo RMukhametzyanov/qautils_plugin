@@ -24,18 +24,18 @@ body {
 }
 
 .header {
-  padding: 8px 12px;
+  padding: 4px 8px;
   background: #f5f5f5;
   border-bottom: 1px solid #ddd;
-  min-height: 36px;
+  min-height: 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px;
 }
 
 .header h1 {
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
   color: #333;
   margin: 0;
@@ -45,7 +45,7 @@ body {
 .settings-block {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
 }
 
 .generate-test-button {
@@ -72,37 +72,37 @@ body {
 }
 
 .settings-details summary {
-  font-size: 12px;
+  font-size: 11px;
   color: #1976d2;
   cursor: pointer;
   user-select: none;
 }
 
 .settings-details[open] summary {
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 
 .settings-content {
   background: #fff;
   border: 1px solid #ddd;
-  border-radius: 4px;
-  padding: 8px;
-  min-width: 280px;
+  border-radius: 2px;
+  padding: 6px;
+  min-width: 240px;
 }
 
 .settings-button {
-  padding: 6px 10px;
+  padding: 4px 8px;
   border: 1px solid #1976d2;
-  border-radius: 4px;
+  border-radius: 2px;
   background: #1976d2;
   color: #fff;
-  font-size: 12px;
+  font-size: 11px;
   cursor: pointer;
 }
 
 .settings-actions {
   display: flex;
-  gap: 8px;
+  gap: 4px;
 }
 
 .settings-button-secondary {
@@ -124,11 +124,11 @@ body {
 }
 
 .selected-folders-list {
-  margin-top: 8px;
+  margin-top: 6px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 180px;
+  gap: 4px;
+  max-height: 140px;
   overflow: auto;
 }
 
@@ -136,11 +136,11 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   font-size: 11px;
   border: 1px solid #ddd;
-  border-radius: 4px;
-  padding: 6px 8px;
+  border-radius: 2px;
+  padding: 4px 6px;
 }
 
 .selected-folder-meta {
@@ -154,9 +154,9 @@ body {
   border: 1px solid #d32f2f;
   color: #d32f2f;
   background: transparent;
-  border-radius: 4px;
-  padding: 2px 8px;
-  font-size: 11px;
+  border-radius: 2px;
+  padding: 1px 6px;
+  font-size: 10px;
   cursor: pointer;
 }
 
@@ -172,10 +172,10 @@ body {
 
 .implementation-badge {
   display: inline-block;
-  margin-left: 6px;
-  font-size: 10px;
-  padding: 1px 5px;
-  border-radius: 10px;
+  margin-left: 4px;
+  font-size: 9px;
+  padding: 0 4px;
+  border-radius: 2px;
   vertical-align: middle;
 }
 
@@ -235,13 +235,13 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 16px;
+  padding: 6px 8px;
   background: #f5f5f5;
   border-bottom: 1px solid #ddd;
 }
 
 .details-title {
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
   color: #333;
   margin: 0;
@@ -250,18 +250,18 @@ body {
 .details-close {
   background: none;
   border: none;
-  font-size: 24px;
+  font-size: 18px;
   line-height: 1;
   color: #666;
   cursor: pointer;
   padding: 0;
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 3px;
-  transition: background-color 0.1s;
+  border-radius: 1px;
+  transition: none;
 }
 
 .details-close:hover {
@@ -275,13 +275,13 @@ body {
 }
 
 .details-tab {
-  padding: 8px 16px;
+  padding: 5px 8px;
   cursor: pointer;
   color: #666;
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 500;
   border-bottom: 2px solid transparent;
-  transition: all 0.1s;
+  transition: none;
   user-select: none;
 }
 
@@ -304,7 +304,7 @@ body {
 
 .details-content-panel {
   display: none;
-  padding: 16px;
+  padding: 8px;
   height: 100%;
   overflow: auto;
 }
@@ -325,7 +325,7 @@ body {
 }
 
 .python-def-header {
-  padding: 12px 16px;
+  padding: 6px 8px;
   border-bottom: 1px solid #ddd;
   display: flex;
   justify-content: flex-end;
@@ -334,15 +334,15 @@ body {
 }
 
 .copy-button {
-  padding: 6px 16px;
+  padding: 3px 8px;
   background: #1976d2;
   color: white;
   border: none;
-  border-radius: 4px;
+  border-radius: 2px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 500;
-  transition: background-color 0.2s;
+  transition: none;
 }
 
 .copy-button:hover {
@@ -356,19 +356,19 @@ body {
 .python-def-content {
   flex: 1;
   overflow: auto;
-  padding: 16px;
+  padding: 8px;
   background: #fff;
 }
 
 .python-code {
   margin: 0;
-  padding: 12px;
+  padding: 6px;
   background: #f5f5f5;
   border: 1px solid #ddd;
-  border-radius: 4px;
+  border-radius: 2px;
   font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 10px;
+  line-height: 1.3;
   color: #333;
   overflow-x: auto;
   white-space: pre;
@@ -378,7 +378,7 @@ body {
 .headers-section {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 10px;
 }
 
 .request-info-group,
@@ -395,10 +395,10 @@ body {
 }
 
 .headers-title {
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 600;
   color: #666;
-  margin: 0 0 8px 0;
+  margin: 0 0 4px 0;
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -406,7 +406,7 @@ body {
 .headers-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: 10px;
   line-height: 1.2;
 }
 
@@ -415,7 +415,7 @@ body {
 }
 
 .headers-table td {
-  padding: 6px 8px;
+  padding: 4px 6px;
   vertical-align: top;
 }
 
@@ -430,7 +430,7 @@ body {
   color: #333;
   word-break: break-word;
   font-family: 'Monaco', 'Menlo', monospace;
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .headers-table .empty {
@@ -447,7 +447,7 @@ body {
 
 .params-group,
 .body-group {
-  margin-bottom: 20px;
+  margin-bottom: 10px;
 }
 
 .params-group:last-child,
@@ -456,23 +456,23 @@ body {
 }
 
 .params-title {
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 600;
   color: #666;
-  margin: 0 0 8px 0;
+  margin: 0 0 4px 0;
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
 .json-content {
   margin: 0;
-  padding: 12px;
+  padding: 6px;
   background: #f5f5f5;
   border: 1px solid #ddd;
-  border-radius: 4px;
+  border-radius: 2px;
   font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 10px;
+  line-height: 1.3;
   color: #333;
   overflow-x: auto;
   white-space: pre-wrap;
@@ -707,7 +707,7 @@ body {
   color: #999;
   font-style: italic;
   text-align: center;
-  padding: 40px 20px;
+  padding: 18px 10px;
 }
 
 table {
@@ -725,35 +725,35 @@ thead {
 }
 
 th {
-  padding: 6px 8px;
+  padding: 4px 6px;
   text-align: left;
   font-weight: 600;
   color: #666;
   border-bottom: 1px solid #ddd;
-  font-size: 11px;
+  font-size: 10px;
   text-transform: uppercase;
-  height: 28px;
-  line-height: 16px;
+  height: 22px;
+  line-height: 14px;
 }
 
 td {
-  padding: 4px 8px;
+  padding: 2px 6px;
   border-bottom: 1px solid #eee;
   color: #333;
-  height: 24px;
-  line-height: 16px;
+  height: 20px;
+  line-height: 14px;
 }
 
 tbody tr {
   cursor: pointer;
-  transition: background-color 0.1s;
-  height: 24px;
+  transition: none;
+  height: 20px;
 }
 
 tbody td {
-  height: 24px;
+  height: 20px;
   vertical-align: middle;
-  padding: 4px 8px;
+  padding: 2px 6px;
 }
 
 tbody tr:hover {
@@ -767,17 +767,17 @@ tbody tr.selected {
 .empty-message {
   text-align: center;
   color: #999;
-  padding: 40px 20px;
+  padding: 20px 10px;
   font-style: italic;
 }
 
 .method-text {
   display: inline-block;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 500;
   text-transform: lowercase;
   color: #333;
-  line-height: 16px;
+  line-height: 14px;
 }
 
 .method-get { color: #61affe; }
@@ -790,11 +790,11 @@ tbody tr.selected {
 
 .status-badge {
   display: inline-block;
-  padding: 1px 5px;
-  border-radius: 2px;
-  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 1px;
+  font-size: 9px;
   font-weight: 600;
-  line-height: 14px;
+  line-height: 12px;
 }
 
 .status-2xx { background: #d4edda; color: #155724; }
@@ -828,13 +828,13 @@ tbody tr.selected {
 }
 
 .url-cell {
-  max-width: 500px;
+  max-width: 420px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   position: relative;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 10px;
+  line-height: 14px;
 }
 
 .url-cell.url-error {
@@ -842,16 +842,16 @@ tbody tr.selected {
 }
 
 .type-cell {
-  font-size: 10px;
+  font-size: 9px;
   color: #666;
-  line-height: 16px;
+  line-height: 14px;
 }
 
 .time-cell {
-  font-size: 10px;
+  font-size: 9px;
   color: #666;
   font-family: 'Monaco', 'Menlo', monospace;
-  line-height: 16px;
+  line-height: 14px;
 }
 
 /* Контекстное меню */
@@ -860,12 +860,12 @@ tbody tr.selected {
   position: fixed;
   background: white;
   border: 1px solid #ccc;
-  border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+  border-radius: 2px;
+  box-shadow: none;
   z-index: 10000;
   padding: 4px 0;
-  min-width: 150px;
-  font-size: 13px;
+  min-width: 120px;
+  font-size: 11px;
 }
 
 .context-menu.show {
@@ -873,10 +873,10 @@ tbody tr.selected {
 }
 
 .context-menu-item {
-  padding: 8px 16px;
+  padding: 5px 8px;
   cursor: pointer;
   color: #333;
-  transition: background-color 0.1s;
+  transition: none;
 }
 
 .context-menu-item:hover {
