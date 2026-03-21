@@ -208,6 +208,7 @@ class PanelController {
     this.settingsStorageKey = 'qautils.clientsFolders.v1';
     this.selectedFolders = [];
     this.implementedEndpoints = new Map();
+    this.selectedRequestIds = new Set();
     this.isRefreshingFolders = false;
     this.initializeElements();
     this.restoreSettings();
@@ -223,6 +224,7 @@ class PanelController {
     this.contextMenu = document.getElementById('contextMenu');
     this.generateDefItem = document.getElementById('generateDefItem');
     this.detailsPanel = document.getElementById('detailsPanel');
+    this.generateTestButton = document.getElementById('generateTestButton');
     
     if (!this.tableBody || !this.contextMenu || !this.generateDefItem || !this.detailsPanel) {
       console.error('Required elements not found');
@@ -270,6 +272,11 @@ class PanelController {
     if (this.refreshClientsFoldersButton) {
       this.refreshClientsFoldersButton.addEventListener('click', async () => {
         await this.refreshAllFolders();
+      });
+    }
+    if (this.generateTestButton) {
+      this.generateTestButton.addEventListener('click', async () => {
+        await this.generateTestFromSelection();
       });
     }
 
@@ -416,7 +423,7 @@ class PanelController {
     if (this.requests.length === 0) {
       this.tableBody.innerHTML = `
         <tr>
-          <td colspan="5" class="empty-message">Запросы будут отображаться здесь</td>
+          <td colspan="6" class="empty-message">Запросы будут отображаться здесь</td>
         </tr>
       `;
       return;
@@ -446,6 +453,9 @@ class PanelController {
       if (row) {
         // Левый клик - показать детали
         row.addEventListener('click', (e) => {
+          if (e.target && e.target.classList && e.target.classList.contains('request-checkbox')) {
+            return;
+          }
           // Не показываем детали если кликнули на контекстное меню или если меню открыто
           if (!this.contextMenu.contains(e.target) && !this.contextMenu.classList.contains('show')) {
             this.showRequestDetails(req);
@@ -458,6 +468,24 @@ class PanelController {
           e.stopPropagation();
           this.showContextMenu(e, req);
         });
+
+        const checkbox = row.querySelector('.request-checkbox');
+        if (checkbox) {
+          checkbox.addEventListener('click', (e) => {
+            e.stopPropagation();
+          });
+          checkbox.addEventListener('change', (e) => {
+            const requestId = e.target.getAttribute('data-request-id');
+            if (!requestId) {
+              return;
+            }
+            if (e.target.checked) {
+              this.selectedRequestIds.add(requestId);
+            } else {
+              this.selectedRequestIds.delete(requestId);
+            }
+          });
+        }
       }
     });
   }
@@ -480,8 +508,12 @@ class PanelController {
       ? `<span class="implementation-badge implemented" title="${this.escapeHtml(`${implementation.functionName} (${implementation.filePath})`)}">implemented</span>`
       : '<span class="implementation-badge missing">missing</span>';
 
+    const isSelectable = Boolean(implementation);
+    const isChecked = this.selectedRequestIds.has(request.id);
+
     return `
       <tr data-request-id="${request.id}" class="${implementationClass}">
+        <td class="select-cell"><input type="checkbox" class="request-checkbox" data-request-id="${request.id}" ${isSelectable ? '' : 'disabled'} ${isChecked ? 'checked' : ''}></td>
         <td><span class="method-text ${methodClass}">${request.method.toLowerCase()}</span></td>
         <td class="${urlCellClass}" title="${request.url}">${this.truncateUrl(request.url)}${implementationBadge}</td>
         <td><span class="status-badge ${statusClass}">${statusText}</span></td>
@@ -569,12 +601,14 @@ class PanelController {
     const result = [];
     const lines = content.split('\n');
     let currentFunctionName = null;
+    let currentFunctionParams = [];
     let currentSuffixUrl = null;
 
     for (const line of lines) {
-      const functionMatch = line.match(/^\s*def\s+([a-zA-Z0-9_]+)\s*\(/);
+      const functionMatch = line.match(/^\s*def\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
       if (functionMatch) {
         currentFunctionName = functionMatch[1];
+        currentFunctionParams = this.parseFunctionParams(functionMatch[2] || '');
         currentSuffixUrl = null;
       }
 
@@ -586,7 +620,8 @@ class PanelController {
           result.push({
             endpoint: normalized,
             functionName: currentFunctionName,
-            filePath
+            filePath,
+            functionParams: currentFunctionParams
           });
         }
       }
@@ -598,7 +633,8 @@ class PanelController {
           result.push({
             endpoint: normalized,
             functionName: currentFunctionName,
-            filePath
+            filePath,
+            functionParams: currentFunctionParams
           });
         }
       }
@@ -609,13 +645,31 @@ class PanelController {
           result.push({
             endpoint: normalized,
             functionName: currentFunctionName,
-            filePath
+            filePath,
+            functionParams: currentFunctionParams
           });
         }
       }
     }
 
     return result;
+  }
+
+  parseFunctionParams(rawParams) {
+    if (!rawParams) {
+      return [];
+    }
+    return rawParams
+      .split(',')
+      .map(item => item.trim())
+      .filter(Boolean)
+      .map(item => {
+        let clean = item.replace(/^\*\*?/, '');
+        clean = clean.split(':')[0].trim();
+        clean = clean.split('=')[0].trim();
+        return clean;
+      })
+      .filter(name => name && !['self', 'cls'].includes(name));
   }
 
   normalizeEndpointPath(path) {
@@ -786,6 +840,170 @@ class PanelController {
   hideContextMenu() {
     this.contextMenu.classList.remove('show');
     this.selectedRequest = null;
+  }
+
+  async generateTestFromSelection() {
+    const selectedRequests = this.requests
+      .filter(request => this.selectedRequestIds.has(request.id))
+      .sort((a, b) => a.timestamp - b.timestamp);
+
+    if (!selectedRequests.length) {
+      this.showNotification('Выберите методы с чекбоксами', true);
+      return;
+    }
+
+    const resolvedMethods = [];
+    for (const request of selectedRequests) {
+      const endpointPath = this.extractEndpointPath(request.url);
+      const implementation = this.getImplementationForPath(endpointPath);
+      if (!implementation) {
+        continue;
+      }
+      resolvedMethods.push({ request, implementation });
+    }
+
+    if (!resolvedMethods.length) {
+      this.showNotification('Для выбранных запросов нет implemented методов', true);
+      return;
+    }
+
+    const code = this.buildTestSkeletonCode(resolvedMethods);
+    const copied = await this.copyTextToClipboard(code);
+    if (copied) {
+      this.showNotification('Каркас теста скопирован в буфер обмена');
+      return;
+    }
+    console.log('Generated test code:\n', code);
+    this.showNotification('Не удалось скопировать. Код выведен в консоль', true);
+  }
+
+  buildTestSkeletonCode(methods) {
+    const indent = '    ';
+    const importMap = new Map();
+    methods.forEach(item => {
+      const importPath = this.toPythonImportPath(item.implementation.filePath);
+      if (!importPath) {
+        return;
+      }
+      if (!importMap.has(importPath)) {
+        importMap.set(importPath, new Set());
+      }
+      importMap.get(importPath).add(item.implementation.functionName);
+    });
+
+    const imports = [];
+    importMap.forEach((functionsSet, importPath) => {
+      const fnList = Array.from(functionsSet).sort().join(', ');
+      imports.push(`from ${importPath} import ${fnList}`);
+    });
+
+    const steps = methods.map((item, index) => {
+      const fn = item.implementation.functionName;
+      const params = Array.isArray(item.implementation.functionParams) ? item.implementation.functionParams : [];
+      const args = params.length
+        ? params.map(param => `${param}=YOU_ARG`).join(', ')
+        : '';
+      return `${indent}${indent}with allure.step("YOU_STEP_NAME_${index + 1}"):
+${indent}${indent}${indent}value = ${fn}(${args})`;
+    }).join('\n\n');
+
+    const importsBlock = imports.length ? `${imports.join('\n')}\n` : '';
+
+    return `import allure
+${importsBlock}
+
+class Test_YOU_NAME:
+${indent}def test_you_name(self):
+${steps}`;
+  }
+
+  toPythonImportPath(filePath) {
+    if (!filePath) {
+      return '';
+    }
+    const normalized = filePath.replace(/\\/g, '/');
+    const clientsIndex = normalized.toLowerCase().indexOf('clients/');
+    const pathFromClients = clientsIndex !== -1 ? normalized.slice(clientsIndex) : normalized;
+    return pathFromClients.replace(/\.py$/i, '').replace(/\//g, '.');
+  }
+
+  async copyTextToClipboard(code) {
+    let copied = false;
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(code);
+        return true;
+      } catch (error) {
+        console.log('navigator.clipboard failed, trying fallback:', error);
+      }
+    }
+
+    try {
+      const textArea = document.createElement('textarea');
+      textArea.value = code;
+      textArea.style.position = 'fixed';
+      textArea.style.left = '-999999px';
+      textArea.style.top = '-999999px';
+      document.body.appendChild(textArea);
+      textArea.focus();
+      textArea.select();
+      copied = document.execCommand('copy');
+      document.body.removeChild(textArea);
+      if (copied) {
+        return true;
+      }
+    } catch (error) {
+      console.log('execCommand failed, trying inspected window:', error);
+    }
+
+    try {
+      const copyScript = `
+        (function() {
+          const text = ${JSON.stringify(code)};
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(text).catch(() => {
+                const textArea = document.createElement('textarea');
+                textArea.value = text;
+                textArea.style.position = 'fixed';
+                textArea.style.left = '-999999px';
+                document.body.appendChild(textArea);
+                textArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textArea);
+              });
+            } else {
+              const textArea = document.createElement('textarea');
+              textArea.value = text;
+              textArea.style.position = 'fixed';
+              textArea.style.left = '-999999px';
+              document.body.appendChild(textArea);
+              textArea.select();
+              document.execCommand('copy');
+              document.body.removeChild(textArea);
+            }
+          } catch (e) {
+            console.error('Copy failed:', e);
+          }
+        })();
+      `;
+
+      const inspectedWindowCopied = await new Promise((resolve) => {
+        chrome.devtools.inspectedWindow.eval(copyScript, (result, isException) => {
+          if (isException) {
+            console.error('Error copying via inspected window:', result);
+            resolve(false);
+          } else {
+            resolve(true);
+          }
+        });
+      });
+      return inspectedWindowCopied;
+    } catch (error) {
+      console.error('Inspected window copy failed:', error);
+      return false;
+    }
   }
 
   async generateCode(request) {

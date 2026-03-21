@@ -11,6 +11,7 @@
     <div class="header">
       <h1>Network Requests</h1>
       <div class="settings-block">
+        <button id="generateTestButton" class="settings-button generate-test-button">Сгенерировать тест</button>
         <details id="settingsDetails" class="settings-details">
           <summary>Настройки</summary>
           <div class="settings-content">
@@ -29,6 +30,7 @@
         <table id="requestsTable">
           <thead>
             <tr>
+              <th class="select-header">Select</th>
               <th>Method</th>
               <th class="url-header">
                 <span>URL</span>
@@ -41,7 +43,7 @@
           </thead>
           <tbody id="requestsTableBody">
             <tr>
-              <td colspan="5" class="empty-message">Запросы будут отображаться здесь</td>
+              <td colspan="6" class="empty-message">Запросы будут отображаться здесь</td>
             </tr>
           </tbody>
         </table>

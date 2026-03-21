@@ -45,6 +45,30 @@ body {
 .settings-block {
   display: flex;
   align-items: center;
+  gap: 10px;
+}
+
+.generate-test-button {
+  white-space: nowrap;
+}
+
+.select-header {
+  width: 56px;
+}
+
+.select-cell {
+  width: 56px;
+}
+
+.request-checkbox {
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+.request-checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .settings-details summary {
@@ -904,6 +928,10 @@ body.dark-theme .selected-folder-meta {
 body.dark-theme .remove-folder-btn {
   border-color: #ff6b6b;
   color: #ff6b6b;
+}
+
+body.dark-theme .request-checkbox:disabled {
+  opacity: 0.35;
 }
 
 body.dark-theme .implementation-badge.implemented {
