@@ -330,6 +330,84 @@ body {
   word-wrap: break-word;
 }
 
+/* Preview JSON tree (DevTools-like layout) */
+.json-preview-tree {
+  --json-indent-size: 14px;
+  --json-font-size: 11px;
+  --json-line-height: 16px;
+  --json-preview-fg: #202124;
+  --json-preview-separator: #5f6368;
+  --json-preview-toggle: #5f6368;
+  --json-preview-meta: #6b7280;
+  --json-preview-ellipsis: #6b7280;
+  font-family: Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: var(--json-font-size);
+  line-height: var(--json-line-height);
+  letter-spacing: 0;
+  font-weight: 400;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  color: var(--json-preview-fg);
+  white-space: nowrap;
+}
+
+.json-tree-row {
+  min-height: var(--json-line-height);
+  line-height: var(--json-line-height);
+  padding-left: calc(var(--json-depth, 0) * var(--json-indent-size));
+}
+
+.json-tree-toggle,
+.json-tree-toggle-spacer {
+  display: inline-flex;
+  width: 10px;
+  height: var(--json-line-height);
+  margin-right: 4px;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+
+.json-tree-toggle {
+  border: 0;
+  background: transparent;
+  color: var(--json-preview-toggle);
+  padding: 0;
+  cursor: pointer;
+}
+
+.json-tree-toggle-icon {
+  font-size: 8px;
+  line-height: 1;
+  transform: translateY(-0.5px);
+}
+
+.json-tree-separator,
+.json-tree-comma {
+  color: var(--json-preview-separator);
+}
+
+.json-key,
+.json-index,
+.json-value,
+.json-brace,
+.json-tree-separator,
+.json-tree-comma,
+.json-tree-meta,
+.json-tree-ellipsis {
+  line-height: var(--json-line-height);
+}
+
+.json-tree-meta,
+.json-tree-ellipsis {
+  color: var(--json-preview-meta);
+  margin-left: 4px;
+}
+
+.json-tree-meta-inline {
+  margin-left: 6px;
+}
+
 /* Интерактивный JSON просмотрщик - минималистичный */
 .json-viewer {
   font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
@@ -906,6 +984,22 @@ body.dark-theme .json-value.json-undefined {
 
 body.dark-theme .json-toggle-icon {
   color: #b0b0b0;
+}
+
+body.light-theme .json-preview-tree {
+  --json-preview-fg: #202124;
+  --json-preview-separator: #5f6368;
+  --json-preview-toggle: #5f6368;
+  --json-preview-meta: #6b7280;
+  --json-preview-ellipsis: #6b7280;
+}
+
+body.dark-theme .json-preview-tree {
+  --json-preview-fg: #e8eaed;
+  --json-preview-separator: #9aa0a6;
+  --json-preview-toggle: #9aa0a6;
+  --json-preview-meta: #9aa0a6;
+  --json-preview-ellipsis: #9aa0a6;
 }
 
 body.dark-theme .empty {

@@ -829,6 +829,12 @@ class PanelController {
     if (!this.detailsContent || !this.detailsContent.preview) return;
     
     const previewContent = this.detailsContent.preview;
+    const isNewRequest = this.currentPreviewRequestId !== request.id;
+    this.currentPreviewRequestId = request.id;
+    this.currentPreviewRequest = request;
+    if (isNewRequest) {
+      this.previewTreeState = new Map();
+    }
     
     let html = '<div class="preview-section">';
     
@@ -850,15 +856,20 @@ class PanelController {
         }
       }
       
-      // Рендерим интерактивный JSON
-      this.jsonViewerCounter = 0; // Сбрасываем счетчик для уникальных ID
-      html += '<div class="json-viewer">';
-      html += this.renderInteractiveJson(data, 'root');
+      html += '<div class="json-preview-tree">';
+      html += this.renderJsonNode({
+        key: null,
+        keyType: 'root',
+        value: data,
+        path: 'root',
+        depth: 0,
+        isRoot: true,
+        isLast: true
+      });
       html += '</div>';
       html += '</div>';
       previewContent.innerHTML = html;
       
-      // Добавляем обработчики событий для разворачивания/сворачивания
       this.attachJsonViewerHandlers(previewContent);
     } else {
       html += '<div class="empty">No preview available</div>';
@@ -867,201 +878,134 @@ class PanelController {
     }
   }
 
-  renderInteractiveJson(data, path = '', isInline = false, providedId = null) {
-    const type = this.getJsonType(data);
-    let html = '';
-    
-    if (type === 'object') {
-      const keys = Object.keys(data);
-      const id = providedId || `json-${++this.jsonViewerCounter}`;
-      
-      if (isInline) {
-        // Если это вложенный объект, не показываем стрелочку здесь (она уже показана напротив ключа)
-        html += `<span class="json-brace-open">{</span>`;
-        html += `<div class="json-children-inline" id="${id}" style="display: none;">`;
-        
-        keys.forEach((key, index) => {
-          const childPath = path ? `${path}.${key}` : key;
-          const isLast = index === keys.length - 1;
-          const childType = this.getJsonType(data[key]);
-          const isComplexType = childType === 'object' || childType === 'array';
-          const childId = isComplexType ? `json-${++this.jsonViewerCounter}` : null;
-          
-          html += `<div class="json-line">`;
-          html += `<span class="json-line-content">`;
-          if (isComplexType) {
-            html += `<span class="json-toggle" data-target="${childId}">`;
-            html += `<span class="json-toggle-icon">▶</span>`;
-            html += `</span>`;
-          }
-          html += `<span class="json-key">"${this.escapeHtml(key)}"</span>: `;
-          html += `</span>`;
-          if (isComplexType) {
-            html += this.renderInteractiveJson(data[key], childPath, true, childId);
-          } else {
-            html += `<span class="json-line-content">`;
-            html += this.renderInteractiveJson(data[key], childPath, true, childId);
-            html += `</span>`;
-          }
-          if (!isLast) {
-            html += `<span class="json-comma">,</span>`;
-          }
-          html += `</div>`;
-        });
-        
-        html += `</div>`;
-        html += `<div class="json-brace-close">`;
-        html += `<span class="json-brace">}</span>`;
-        html += `</div>`;
-      } else {
-        // Корневой объект
-        html += `<div class="json-item json-object">`;
-        html += `<div class="json-item-header">`;
-        html += `<span class="json-toggle" data-target="${id}">`;
-        html += `<span class="json-toggle-icon">▶</span>`;
-        html += `</span>`;
-        html += `<span class="json-brace">{</span>`;
-        html += `</div>`;
-        html += `<div class="json-children" id="${id}" style="display: none;">`;
-        
-        keys.forEach((key, index) => {
-          const childPath = path ? `${path}.${key}` : key;
-          const isLast = index === keys.length - 1;
-          const childType = this.getJsonType(data[key]);
-          const isComplexType = childType === 'object' || childType === 'array';
-          const childId = isComplexType ? `json-${++this.jsonViewerCounter}` : null;
-          
-          html += `<div class="json-line">`;
-          html += `<span class="json-line-content">`;
-          if (isComplexType) {
-            html += `<span class="json-toggle" data-target="${childId}">`;
-            html += `<span class="json-toggle-icon">▶</span>`;
-            html += `</span>`;
-          }
-          html += `<span class="json-key">"${this.escapeHtml(key)}"</span>: `;
-          html += `</span>`;
-          if (isComplexType) {
-            html += this.renderInteractiveJson(data[key], childPath, true, childId);
-          } else {
-            html += `<span class="json-line-content">`;
-            html += this.renderInteractiveJson(data[key], childPath, true, childId);
-            html += `</span>`;
-          }
-          html += `</div>`;
-          html += `<div class="json-brace-close">`;
-          html += `<span class="json-brace">}</span>`;
-          if (!isLast) {
-            html += `<span class="json-comma">,</span>`;
-          }
-          html += `</div>`;
-        });
-        
-        html += `</div>`;
-        html += `</div>`;
-      }
-    } else if (type === 'array') {
-      const id = providedId || `json-${++this.jsonViewerCounter}`;
-      
-      if (isInline) {
-        // Если это вложенный массив, не показываем стрелочку здесь (она уже показана напротив индекса)
-        html += `<span class="json-brace-open">[</span>`;
-        html += `<div class="json-children-inline" id="${id}" style="display: none;">`;
-        
-        data.forEach((item, index) => {
-          const childPath = path ? `${path}[${index}]` : `[${index}]`;
-          const isLast = index === data.length - 1;
-          const childType = this.getJsonType(item);
-          const isComplexType = childType === 'object' || childType === 'array';
-          const childId = isComplexType ? `json-${++this.jsonViewerCounter}` : null;
-          
-          html += `<div class="json-line">`;
-          html += `<span class="json-line-content">`;
-          if (isComplexType) {
-            html += `<span class="json-toggle" data-target="${childId}">`;
-            html += `<span class="json-toggle-icon">▶</span>`;
-            html += `</span>`;
-          }
-          html += `<span class="json-index">[${index}]</span>: `;
-          html += `</span>`;
-          if (isComplexType) {
-            html += this.renderInteractiveJson(item, childPath, true, childId);
-          } else {
-            html += `<span class="json-line-content">`;
-            html += this.renderInteractiveJson(item, childPath, true, childId);
-            html += `</span>`;
-          }
-          html += `</div>`;
-          html += `<div class="json-brace-close">`;
-          html += `<span class="json-brace">]</span>`;
-          if (!isLast) {
-            html += `<span class="json-comma">,</span>`;
-          }
-          html += `</div>`;
-        });
-        
-        html += `</div>`;
-      } else {
-        // Корневой массив
-        html += `<div class="json-item json-array">`;
-        html += `<div class="json-item-header">`;
-        html += `<span class="json-toggle" data-target="${id}">`;
-        html += `<span class="json-toggle-icon">▶</span>`;
-        html += `</span>`;
-        html += `<span class="json-brace">[</span>`;
-        html += `</div>`;
-        html += `<div class="json-children" id="${id}" style="display: none;">`;
-        
-        data.forEach((item, index) => {
-          const childPath = path ? `${path}[${index}]` : `[${index}]`;
-          const isLast = index === data.length - 1;
-          const childType = this.getJsonType(item);
-          const isComplexType = childType === 'object' || childType === 'array';
-          const childId = isComplexType ? `json-${++this.jsonViewerCounter}` : null;
-          
-          html += `<div class="json-line">`;
-          html += `<span class="json-line-content">`;
-          if (isComplexType) {
-            html += `<span class="json-toggle" data-target="${childId}">`;
-            html += `<span class="json-toggle-icon">▶</span>`;
-            html += `</span>`;
-          }
-          html += `<span class="json-index">[${index}]</span>: `;
-          html += `</span>`;
-          if (isComplexType) {
-            html += this.renderInteractiveJson(item, childPath, true, childId);
-          } else {
-            html += `<span class="json-line-content">`;
-            html += this.renderInteractiveJson(item, childPath, true, childId);
-            html += `</span>`;
-          }
-          html += `</div>`;
-          if (!isLast) {
-            html += `<span class="json-comma">,</span>`;
-          }
-        });
-        
-        html += `</div>`;
-        html += `<div class="json-brace-close">`;
-        html += `<span class="json-brace">]</span>`;
-        html += `</div>`;
-        html += `</div>`;
-      }
-    } else {
-      // Примитивные типы
-      html += `<span class="json-value json-${type}">`;
-      if (type === 'string') {
-        html += `"${this.escapeHtml(String(data))}"`;
-      } else if (type === 'null') {
-        html += 'null';
-      } else if (type === 'undefined') {
-        html += 'undefined';
-      } else {
-        html += this.escapeHtml(String(data));
-      }
-      html += `</span>`;
+  renderJsonNode({ key, keyType, value, path, depth, isRoot, isLast }) {
+    const type = this.getJsonType(value);
+    const isComplex = type === 'object' || type === 'array';
+    const expanded = isComplex ? this.getPreviewNodeExpanded(path, isRoot) : false;
+    const hasChildren = isComplex && ((type === 'object' && Object.keys(value).length > 0) || (type === 'array' && value.length > 0));
+    const openBrace = type === 'array' ? '[' : '{';
+    const closeBrace = type === 'array' ? ']' : '}';
+    const keyHtml = this.renderJsonKey(key, keyType, isRoot);
+    const commaHtml = isLast ? '' : '<span class="json-tree-comma">,</span>';
+    const rowDepth = this.getRowDepth(depth, isRoot);
+
+    if (!isComplex) {
+      return `
+        <div class="json-tree-row" style="--json-depth:${rowDepth}">
+          <span class="json-tree-toggle-spacer"></span>
+          ${keyHtml}
+          ${this.renderJsonPrimitive(value, type)}
+          ${commaHtml}
+        </div>
+      `;
     }
-    
-    return html;
+
+    if (!expanded) {
+      return `
+        <div class="json-tree-row" style="--json-depth:${rowDepth}">
+          <button class="json-tree-toggle" data-toggle-path="${this.escapeHtml(path)}" title="Expand or collapse">
+            <span class="json-tree-toggle-icon">▶</span>
+          </button>
+          ${keyHtml}
+          <span class="json-brace">${openBrace}</span><span class="json-tree-ellipsis">…</span><span class="json-brace">${closeBrace}</span>
+          ${this.renderCollapsedMeta(value, type)}
+          ${commaHtml}
+        </div>
+      `;
+    }
+
+    let childrenHtml = '';
+    if (type === 'object') {
+      const keys = Object.keys(value);
+      keys.forEach((childKey, index) => {
+        childrenHtml += this.renderJsonNode({
+          key: childKey,
+          keyType: 'key',
+          value: value[childKey],
+          path: `${path}.${childKey}`,
+          depth: depth + 1,
+          isRoot: false,
+          isLast: index === keys.length - 1
+        });
+      });
+    } else {
+      value.forEach((item, index) => {
+        childrenHtml += this.renderJsonNode({
+          key: index,
+          keyType: 'index',
+          value: item,
+          path: `${path}[${index}]`,
+          depth: depth + 1,
+          isRoot: false,
+          isLast: index === value.length - 1
+        });
+      });
+    }
+
+    return `
+      <div class="json-tree-row" style="--json-depth:${rowDepth}">
+        <button class="json-tree-toggle expanded" data-toggle-path="${this.escapeHtml(path)}" title="Expand or collapse">
+          <span class="json-tree-toggle-icon">▼</span>
+        </button>
+        ${keyHtml}
+        <span class="json-brace">${openBrace}</span>
+        ${hasChildren ? this.renderExpandedMeta(value, type) : ''}
+      </div>
+      ${childrenHtml}
+      <div class="json-tree-row" style="--json-depth:${rowDepth}">
+        <span class="json-tree-toggle-spacer"></span>
+        <span class="json-brace">${closeBrace}</span>${commaHtml}
+      </div>
+    `;
+  }
+
+  getRowDepth(depth, isRoot) {
+    return isRoot ? 0 : depth;
+  }
+
+  getPreviewNodeExpanded(path, isRoot = false) {
+    if (!this.previewTreeState) {
+      this.previewTreeState = new Map();
+    }
+    if (!this.previewTreeState.has(path)) {
+      this.previewTreeState.set(path, isRoot);
+    }
+    return this.previewTreeState.get(path);
+  }
+
+  renderJsonKey(key, keyType, isRoot) {
+    if (isRoot) return '';
+    if (keyType === 'index') {
+      return `<span class="json-index">${this.escapeHtml(String(key))}</span><span class="json-tree-separator">: </span>`;
+    }
+    return `<span class="json-key">"${this.escapeHtml(String(key))}"</span><span class="json-tree-separator">: </span>`;
+  }
+
+  renderCollapsedMeta(value, type) {
+    if (type === 'array') {
+      return `<span class="json-tree-meta">Array(${value.length})</span>`;
+    }
+    return '<span class="json-tree-meta">Object</span>';
+  }
+
+  renderExpandedMeta(value, type) {
+    if (type === 'array') {
+      return `<span class="json-tree-meta json-tree-meta-inline">(${value.length})</span>`;
+    }
+    return '';
+  }
+
+  renderJsonPrimitive(value, type) {
+    if (type === 'string') {
+      return `<span class="json-value json-string">"${this.escapeHtml(String(value))}"</span>`;
+    }
+    if (type === 'null') {
+      return '<span class="json-value json-null">null</span>';
+    }
+    if (type === 'undefined') {
+      return '<span class="json-value json-undefined">undefined</span>';
+    }
+    return `<span class="json-value json-${type}">${this.escapeHtml(String(value))}</span>`;
   }
 
   getJsonType(value) {
@@ -1073,27 +1017,20 @@ class PanelController {
   }
 
   attachJsonViewerHandlers(container) {
-    const toggles = container.querySelectorAll('.json-toggle');
+    const toggles = container.querySelectorAll('[data-toggle-path]');
     
     toggles.forEach(toggle => {
       toggle.addEventListener('click', (e) => {
         e.stopPropagation();
-        const targetId = toggle.getAttribute('data-target');
-        const children = container.querySelector(`#${targetId}`);
-        const icon = toggle.querySelector('.json-toggle-icon');
-        
-        if (children) {
-          const isExpanded = children.style.display !== 'none';
-          
-          if (isExpanded) {
-            children.style.display = 'none';
-            icon.textContent = '▶';
-            toggle.classList.remove('expanded');
-          } else {
-            children.style.display = '';
-            icon.textContent = '▼';
-            toggle.classList.add('expanded');
-          }
+        const path = toggle.getAttribute('data-toggle-path');
+        if (!path) return;
+        if (!this.previewTreeState) {
+          this.previewTreeState = new Map();
+        }
+        const isExpanded = this.previewTreeState.get(path) || false;
+        this.previewTreeState.set(path, !isExpanded);
+        if (this.currentPreviewRequest) {
+          this.renderPreview(this.currentPreviewRequest);
         }
       });
     });
