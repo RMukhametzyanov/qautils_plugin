@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QA Utils</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Network Requests</h1>
+      <div class="settings-block">
+        <button id="generateTestButton" class="settings-button generate-test-button">Сгенерировать тест</button>
+        <details id="settingsDetails" class="settings-details">
+          <summary>Настройки</summary>
+          <div class="settings-content">
+            <input id="clientsFolderInput" type="file" webkitdirectory directory multiple hidden>
+            <div class="settings-actions">
+              <button id="addClientsFolderButton" class="settings-button">Добавить папку clients</button>
+              <button id="refreshClientsFoldersButton" class="settings-button settings-button-secondary">Обновить</button>
+            </div>
+            <div id="selectedFoldersList" class="selected-folders-list"></div>
+          </div>
+        </details>
+      </div>
+    </div>
+    <div class="main-content">
+      <div class="table-container">
+        <table id="requestsTable">
+          <thead>
+            <tr>
+              <th class="select-header">Select</th>
+              <th>Method</th>
+              <th class="url-header">
+                <span>URL</span>
+                <div class="resizer" data-column="url"></div>
+              </th>
+              <th>Status</th>
+              <th>Type</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody id="requestsTableBody">
+            <tr>
+              <td colspan="6" class="empty-message">Запросы будут отображаться здесь</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Панель детального просмотра -->
+      <div id="detailsPanel" class="details-panel">
+        <div class="details-resizer" data-panel="details"></div>
+        <div class="details-header">
+          <h2 class="details-title">Request Details</h2>
+          <button id="detailsClose" class="details-close" title="Close">×</button>
+        </div>
+        <div class="details-tabs">
+          <div class="details-tab active" id="tabHeaders">Headers</div>
+          <div class="details-tab" id="tabPayload">Payload</div>
+          <div class="details-tab" id="tabPreview">Preview</div>
+          <div class="details-tab" id="tabPythonDef">Python Def</div>
+        </div>
+        <div class="details-content">
+          <div class="details-content-panel active" id="contentHeaders"></div>
+          <div class="details-content-panel" id="contentPayload"></div>
+          <div class="details-content-panel" id="contentPreview"></div>
+          <div class="details-content-panel" id="contentPythonDef">
+            <div class="python-def-header">
+              <button id="pythonDefCopy" class="copy-button">Copy</button>
+            </div>
+            <div class="python-def-content" id="pythonDefCode"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Контекстное меню -->
+  <div id="contextMenu" class="context-menu">
+    <div class="context-menu-item" id="generateDefItem">generate def</div>
+  </div>
+
+  <script src="panel.js"></script>
+</body>
+</html>
+
